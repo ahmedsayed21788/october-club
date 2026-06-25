@@ -2,14 +2,16 @@ import React, { useState, useEffect, useRef } from "react";
 import { initializeApp } from "firebase/app";
 import { getFirestore, doc, setDoc, getDoc } from "firebase/firestore";
 
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
-  apiKey: "AIzaSyCtLUMqhDA-0onHdHoJh3nUP_NgOTHaAd8",
-  authDomain: "6october-6cc1d.firebaseapp.com",
-  projectId: "6october-6cc1d",
-  storageBucket: "6october-6cc1d.firebasestorage.app",
-  messagingSenderId: "782962151275",
-  appId: "1:782962151275:web:bbd0394e148e2c87c8862e",
-  measurementId: "G-M4M28869RT"
+  apiKey: "AIzaSyC1F3aETpuGBJorBy34o1KfdSxigp9j67E",
+  authDomain: "october-d3742.firebaseapp.com",
+  databaseURL: "https://october-d3742-default-rtdb.firebaseio.com",
+  projectId: "october-d3742",
+  storageBucket: "october-d3742.firebasestorage.app",
+  messagingSenderId: "315290474594",
+  appId: "1:315290474594:web:9dbbb535b528b7337c193b",
+  measurementId: "G-KJ6B2L2RBE"
 };
 
 const app = initializeApp(firebaseConfig);
@@ -34,9 +36,8 @@ const BELTS = [
 
 
 const SUB_TYPES = [
-  { label: "أخوات (اتنين)", price: 135, color: "#7c3aed", icon: "👫" },
-  { label: "عضو بالنادي", price: 150, color: "#0099ff", icon: "🏅" },
-  { label: "غير عضو", price: 300, color: "#00d4aa", icon: "🥋" },
+  { label: "الابيض حتى بني 2 ", price: 550, color: "#0099ff", icon: "🏅" },
+  { label: "تجهيزى", price: 450, color: "#00d4aa", icon: "🥋" },
 ];
 
 const BADGES = [
@@ -2202,7 +2203,7 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
                     <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: "1px solid var(--border)" }}>
                       <div>
                         <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                        <div style={{ fontSize: 11, color: "var(--muted)" }}>{pd.belt||"أبيض"} · {pd.subType||"غير عضو"}</div>
+                        <div style={{ fontSize: 11, color: "var(--muted)" }}>{pd.belt||"أبيض"} · {pd.subType||"ابض حتى بني 2"}</div>
                       </div>
                       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                         <span style={{ fontSize: 12, fontWeight: 700, color: att>=70?"var(--accent)":att>=40?"var(--yellow)":"var(--red)" }}>{att}%</span>
@@ -2643,7 +2644,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               "المدرب": coach?.name || "",
               "الفرقة": teamName,
               "الحزام": pd.belt || "أبيض",
-              "نوع الاشتراك": pd.subType || "غير عضو",
+              "نوع الاشتراك": pd.subType || "ابيض حتي بني 2",
               "تاريخ الميلاد": pd.birthdate || "",
               "السن": age,
               "تاريخ الانضمام": pd.joinDate || "",
@@ -2670,7 +2671,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
             return teams.map(tm => `${c.name} (${tm.name})`).join(" / ");
           }).join(" | ");
           const beltList = ["أبيض","أصفر","برتقالي","أخضر","أزرق","بني","أسود"].join(" | ");
-          const subList = ["غير عضو","شهري","ربع سنوي","نصف سنوي","سنوي"].join(" | ");
+          const subList = ["ابيض حتي بني 2","شهري","ربع سنوي","نصف سنوي","سنوي"].join(" | ");
           const template = [
             {
               "الاسم": "اسم اللاعب كاملاً",
@@ -2757,7 +2758,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 newPlayers.push({ id: newId, name, coachId: coach.id });
                 newDetails[newId] = {
                   belt:       String(row["الحزام"] || "أبيض").trim(),
-                  subType:    String(row["نوع الاشتراك"] || "غير عضو").trim(),
+                  subType:    String(row["نوع الاشتراك"] || "ابيض حتي بني 2").trim(),
                   birthdate:  String(row["تاريخ الميلاد"] || "").trim(),
                   joinDate:   String(row["تاريخ الانضمام"] || getToday()).trim(),
                   weight:     String(row["الوزن (كجم)"] || "").trim(),
@@ -2924,7 +2925,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 {/* نوع الاشتراك */}
                 <div>
                   <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>نوع الاشتراك</label>
-                  <select className="input-field" value={pd.subType || "غير عضو"} onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, subType: e.target.value } })}>
+                  <select className="input-field" value={pd.subType || "ابيض حتي بني 2"} onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, subType: e.target.value } })}>
                     {SUB_TYPES.map(s => <option key={s.label} value={s.label}>{s.icon} {s.label} - {s.price} جنيه</option>)}
                   </select>
                 </div>
@@ -3165,7 +3166,7 @@ function AdminPayments({ players, payments, setPayments, playerDetails = {}, coa
                 </div>
                 <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3, display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <span>🥋 {coach?.name || "—"}</span>
-                  <span style={{ color: "var(--accent2)", fontWeight: 700 }}>{pd.subType || "غير عضو"} · {price} جنيه</span>
+                  <span style={{ color: "var(--accent2)", fontWeight: 700 }}>{pd.subType || "ابيض حتي بني 2"} · {price} جنيه</span>
                 </div>
 
                 {paid && (
@@ -3368,7 +3369,7 @@ function AdminRenewalAlerts({ players, payments, playerDetails, coaches }) {
             <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: "1px solid var(--border)" }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {playerDetails[p.id]?.subType || "غير عضو"}</div>
+                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {playerDetails[p.id]?.subType || "ابيض حتي بني 2"}</div>
               </div>
               <span style={{ color: "var(--red)", fontWeight: 800, fontSize: 13 }}>{getPrice(p.id)} جنيه</span>
             </div>
@@ -3388,7 +3389,7 @@ function AdminRenewalAlerts({ players, payments, playerDetails, coaches }) {
             <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: "1px solid var(--border)" }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {playerDetails[p.id]?.subType || "غير عضو"}</div>
+                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {playerDetails[p.id]?.subType || "ابيض حتي بني 2"}</div>
               </div>
               <span style={{ color: "var(--yellow)", fontWeight: 800, fontSize: 13 }}>{getPrice(p.id)} جنيه</span>
             </div>
@@ -3721,7 +3722,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
       return `<tr style="border-bottom:1px solid #ddd">
         <td style="padding:8px 12px;font-weight:600">${p.name}</td>
         <td style="padding:8px 12px;color:#666">${coach}</td>
-        <td style="padding:8px 12px;color:#666">${pd.subType||"غير عضو"}</td>
+        <td style="padding:8px 12px;color:#666">${pd.subType||"ابيض حتي بني 2"}</td>
         <td style="padding:8px 12px;font-weight:700;color:#1a7">${getSubPrice(p.id).toLocaleString()} جنيه</td>
         <td style="padding:8px 12px;text-align:center">${entry ? `<span style="color:green;font-weight:700">✅ ${(entry.amount||getSubPrice(p.id)).toLocaleString()} جنيه</span>` : '<span style="color:red">❌ لم يسدد</span>'}</td>
         <td style="padding:8px 12px;color:#888">${entry?.date ? formatDate(entry.date) : "—"}</td>
@@ -3842,7 +3843,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
                   <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
-                    🥋 {coach} · {pd.subType||"غير عضو"}
+                    🥋 {coach} · {pd.subType||"ابيض حتي بني 2"}
                     {entry?.date && <span style={{ marginRight: 8 }}>📅 {formatDate(entry.date)}</span>}
                     {entry?.paidBy && <span style={{ color: "var(--muted2)" }}>· {entry.paidBy}</span>}
                   </div>
@@ -3865,7 +3866,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
               <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>🥋 {coach} · {pd.subType||"غير عضو"}</div>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>🥋 {coach} · {pd.subType||"ابيض حتي بني 2"}</div>
                 </div>
                 <span style={{ color: "var(--red)", fontWeight: 800, fontSize: 14 }}>{getSubPrice(p.id).toLocaleString()} جنيه</span>
               </div>
@@ -5061,7 +5062,7 @@ function AdminAddPlayerForm({ coaches, players, setPlayers, playerDetails, setPl
   const [cId, setCId]         = useState("");
   const [teamId, setTeamId]   = useState("");
   const [belt, setBelt]       = useState("أبيض");
-  const [subType, setSubType] = useState("غير عضو");
+  const [subType, setSubType] = useState("ابيض حتي بني 2");
   const [birthdate, setBirthdate] = useState("");
   const [joinDate, setJoinDate]   = useState(getToday());
   const [medical, setMedical]     = useState("");
@@ -5080,7 +5081,7 @@ function AdminAddPlayerForm({ coaches, players, setPlayers, playerDetails, setPl
     setPlayers([...players, { id: newId, name: n.trim(), coachId: Number(cId) }]);
     setPlayerDetails({ ...playerDetails, [newId]: { belt, joinDate, subType, birthdate, medical, weight, height, regFeePaid, phone, teamId: finalTeamId } });
     showToast(`تم إضافة اللاعب ${n.trim()} بنجاح 🎉`, "success");
-    setN(""); setCId(""); setTeamId(""); setBelt("أبيض"); setSubType("غير عضو");
+    setN(""); setCId(""); setTeamId(""); setBelt("أبيض"); setSubType("ابيض حتي بني 2");
     setBirthdate(""); setJoinDate(getToday()); setMedical(""); setWeight(""); setHeight(""); setRegFeePaid(false); setPhone("");
     setOpen(false);
   };
@@ -5423,7 +5424,7 @@ function CoachAddPlayerRequest({ coach, editRequests, setEditRequests, defaultTe
   const [teamId, setTeamId]       = useState(defaultTeamId ?? myTeams[0]?.id);
   const [name, setName]           = useState("");
   const [belt, setBelt]           = useState("أبيض");
-  const [subType, setSubType]     = useState("غير عضو");
+  const [subType, setSubType]     = useState("ابيض حتي بني 2");
   const [birthdate, setBirthdate] = useState("");
   const [joinDate, setJoinDate]   = useState(getToday());
   const [medical, setMedical]     = useState("");
@@ -5446,7 +5447,7 @@ function CoachAddPlayerRequest({ coach, editRequests, setEditRequests, defaultTe
     setEditRequests([req, ...(editRequests || [])]);
     showToast(`✅ تم إرسال طلب إضافة ${name.trim()} للأدمن`, "success");
     addNotif(`📋 طلب إضافة جديد: ${name.trim()} (${coach.name})`, "info");
-    setName(""); setBelt("أبيض"); setSubType("غير عضو");
+    setName(""); setBelt("أبيض"); setSubType("ابيض حتي بني 2");
     setBirthdate(""); setJoinDate(getToday()); setMedical(""); setWeight(""); setHeight(""); setPhone("");
     setOpen(false);
   };
