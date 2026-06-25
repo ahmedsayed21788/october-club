@@ -36,7 +36,7 @@ const BELTS = [
 
 
 const SUB_TYPES = [
-  { label: "الابيض حتى بني 2 ", price: 550, color: "#0099ff", icon: "🏅" },
+  { label: "اكاديمية", price: 550, color: "#0099ff", icon: "🏅" },
   { label: "تجهيزى", price: 450, color: "#00d4aa", icon: "🥋" },
 ];
 
@@ -2648,7 +2648,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               "المدرب": coach?.name || "",
               "الفرقة": teamName,
               "الحزام": pd.belt || "أبيض",
-              "نوع الاشتراك": pd.subType || "ابيض حتي بني 2",
+              "نوع الاشتراك": pd.subType || "اكاديمية",
               "تاريخ الميلاد": pd.birthdate || "",
               "السن": age,
               "تاريخ الانضمام": pd.joinDate || "",
@@ -2675,7 +2675,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
             return teams.map(tm => `${c.name} (${tm.name})`).join(" / ");
           }).join(" | ");
           const beltList = ["أبيض","أصفر","برتقالي","أخضر","أزرق","بني","أسود"].join(" | ");
-          const subList = ["ابيض حتي بني 2","شهري","ربع سنوي","نصف سنوي","سنوي"].join(" | ");
+          const subList = ["اكاديمية","تجهيزي"].join(" | ");
           const template = [
             {
               "الاسم": "اسم اللاعب كاملاً",
@@ -2698,7 +2698,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 "المدرب": c.name,
                 "الفرقة": tm.name,
                 "الحزام": "أبيض",
-                "نوع الاشتراك": "شهري",
+                "نوع الاشتراك": "اكاديمية",
                 "تاريخ الميلاد": "2008-01-01",
                 "تاريخ الانضمام": getToday(),
                 "الوزن (كجم)": "50",
