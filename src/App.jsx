@@ -10,8 +10,8 @@ const firebaseConfig = {
   projectId: "october-d3742",
   storageBucket: "october-d3742.firebasestorage.app",
   messagingSenderId: "315290474594",
-  appId: "1:315290474594:web:9dbbb535b528b7337c193b",
-  measurementId: "G-KJ6B2L2RBE"
+  appId: "1:315290474594:web:d08eed52de63c8567c193b",
+  measurementId: "G-1TS699Q0RG"
 };
 
 const app = initializeApp(firebaseConfig);
@@ -1240,6 +1240,7 @@ export default function App() {
   const [adminPhone, setAdminPhoneState] = useState("");
   const [clubConfig, setClubConfigState] = useState({ name: "نادي 6 أكتوبر للكاراتيه", shortName: "نادي 6 أكتوبر", accentColor: "#c9a84c", accent2Color: "#1e6fbf" });
   const lastActivityRef = useRef(Date.now());
+  const [dataLoaded, setDataLoaded] = useState(false);
 
   // تسجيل خروج تلقائي بعد 30 دقيقة
   useEffect(() => {
@@ -1322,6 +1323,7 @@ export default function App() {
         setCoaches(adminData);
         showToast("تحقق من إعدادات Firebase", "error");
       }
+      setDataLoaded(true);
       setLoading(false);
     };
     fetchData();
@@ -1343,19 +1345,21 @@ export default function App() {
   };
 
   const [saveStatus, setSaveStatus] = useState(null); // null | "saving" | "saved" | "error"
-  let saveTimer = null;
+  const saveTimerRef = useRef(null);
 
   const save = async (key, data) => {
+    if (!dataLoaded) return; // لا تحفظ قبل تحميل البيانات
+    if (data === null || data === undefined) return;
     setSaveStatus("saving");
-    if (saveTimer) clearTimeout(saveTimer);
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     try {
       await setDoc(doc(db, "clubData", key), { value: JSON.stringify(data) });
       setSaveStatus("saved");
-      saveTimer = setTimeout(() => setSaveStatus(null), 2500);
+      saveTimerRef.current = setTimeout(() => setSaveStatus(null), 2500);
     } catch (e) {
       console.error("Save error:", e);
       setSaveStatus("error");
-      saveTimer = setTimeout(() => setSaveStatus(null), 4000);
+      saveTimerRef.current = setTimeout(() => setSaveStatus(null), 4000);
     }
   };
 
