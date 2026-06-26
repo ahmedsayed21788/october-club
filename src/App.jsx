@@ -196,7 +196,7 @@ const generateMonthlyReport = (players, coaches, attendance, payments, playerDet
   const activeP = players.filter(p => checkSubStatus(payments[p.id]?.date).valid);
   const totalRevenue = activeP.reduce((sum, p) => {
     const st = SUB_TYPES.find(s => s.label === (playerDetails[p.id]?.subType));
-    return sum + (st ? st.price : 300);
+    return sum + (st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price);
   }, 0);
 
   const reportData = {
@@ -251,6 +251,7 @@ const generateMonthlyReport = (players, coaches, attendance, payments, playerDet
 
 
 // ─────────── شهادة رقمية ───────────
+// eslint-disable-next-line no-unused-vars
 const generateCertificate = (playerName, belt, coachName, eventName) => {
   const html = `
     <!DOCTYPE html>
@@ -297,21 +298,10 @@ const generateCertificate = (playerName, belt, coachName, eventName) => {
 };
 
 // ─────────── ذكرى الانضمام ───────────
-const getAnniversaryAlerts = (players, playerDetails) => {
-  const today = new Date();
-  return players.filter(p => {
-    const pd = playerDetails[p.id] || {};
-    if (!pd.joinDate) return false;
-    const join = new Date(pd.joinDate);
-    return join.getDate() === today.getDate() && join.getMonth() === today.getMonth() && join.getFullYear() !== today.getFullYear();
-  }).map(p => {
-    const years = today.getFullYear() - new Date(playerDetails[p.id].joinDate).getFullYear();
-    return { ...p, years };
-  });
-};
 
 
 // ─────────── إشعار غياب واتساب ───────────
+// eslint-disable-next-line no-unused-vars
 const notifyAbsence = (player, pd, coachName, daysAbsent) => {
   if (!pd.phone) return showToast("مفيش رقم لولي أمر " + player.name, "error");
   const msg = `السلام عليكم،
@@ -352,12 +342,6 @@ const formatDate = (dateStr) => {
   return dateStr;
 };
 
-const isBirthday = (dateStr) => {
-  if (!dateStr || typeof dateStr !== "string") return false;
-  const today = new Date();
-  const d = new Date(dateStr);
-  return d.getDate() === today.getDate() && d.getMonth() === today.getMonth();
-};
 
 // ─────────── واتساب شير ───────────
 const shareWhatsApp = (text) => {
@@ -387,15 +371,15 @@ window.addEventListener("appinstalled", () => {
 
 function PWAInstallButton() {
   const [visible, setVisible] = useState(false);
-  const [installed, setInstalled] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(false);
   useEffect(() => {
     const handler = (e) => { e.preventDefault(); pwaInstallPrompt = e; setVisible(true); };
-    const installed = () => { setInstalled(true); setVisible(false); };
+    const onInstalled = () => { setIsInstalled(true); setVisible(false); };
     window.addEventListener("beforeinstallprompt", handler);
-    window.addEventListener("appinstalled", installed);
+    window.addEventListener("appinstalled", isInstalled);
     // لو الجهاز يدعم PWA وفيه prompt محفوظ
     if (pwaInstallPrompt) setVisible(true);
-    return () => { window.removeEventListener("beforeinstallprompt", handler); window.removeEventListener("appinstalled", installed); };
+    return () => { window.removeEventListener("beforeinstallprompt", handler); window.removeEventListener("appinstalled", isInstalled); };
   }, []);
   if (!visible) return null;
   return (
@@ -472,6 +456,7 @@ function NotificationBell({ isAdmin }) {
 }
 
 // واتساب تذكير التدريب
+// eslint-disable-next-line no-unused-vars
 const buildTrainingReminder = (coach, teamName, session, players, playerDetails) => {
   const days = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
   const today = new Date();
@@ -956,6 +941,94 @@ select.input-field option { background: var(--surface); }
 .glow-green { box-shadow: 0 0 15px rgba(0,212,170,0.3); }
 .glow-blue { box-shadow: 0 0 15px rgba(0,153,255,0.3); }
 .glow-red { box-shadow: 0 0 15px rgba(255,69,96,0.3); }
+
+/* ─── Page Transition Animation ─── */
+@keyframes pageSlideIn {
+  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes countUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes shimmerGold {
+  0%   { background-position: -300px 0; }
+  100% { background-position: 300px 0; }
+}
+.page-transition { animation: pageSlideIn 0.35s cubic-bezier(0.22,1,0.36,1); }
+
+/* ─── Enhanced Stat Cards ─── */
+.stat-card-lg {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 20px 16px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+.stat-card-lg:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.5); }
+.stat-card-lg::before {
+  content: '';
+  position: absolute;
+  top: 0; left: -100%;
+  width: 300%; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--card-accent, #c9a84c), transparent);
+  animation: shimmerGold 2.5s ease infinite;
+}
+.stat-card-lg .stat-icon { font-size: 26px; margin-bottom: 6px; }
+.stat-card-lg .stat-val  { font-size: 30px; font-weight: 900; line-height: 1; animation: countUp 0.5s ease; }
+.stat-card-lg .stat-lbl  { font-size: 11px; color: var(--muted); margin-top: 5px; }
+
+/* ─── Profile Card ─── */
+.profile-card {
+  background: linear-gradient(135deg, var(--surface2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  overflow: hidden;
+  animation: pageSlideIn 0.3s ease;
+  margin-bottom: 14px;
+}
+.profile-header {
+  background: linear-gradient(135deg, #0c1525 0%, #1a2d4a 100%);
+  padding: 24px 20px 20px;
+  text-align: center;
+}
+.profile-avatar {
+  width: 80px; height: 80px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 36px;
+  margin: 0 auto 12px;
+  border: 3px solid rgba(201,168,76,0.4);
+  box-shadow: 0 0 20px rgba(201,168,76,0.2);
+}
+.profile-body { padding: 16px; }
+.profile-stat-row {
+  display: grid; grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px; margin-bottom: 14px;
+}
+.profile-stat-box {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 8px;
+  text-align: center;
+}
+
+/* ─── Mobile Responsive Dashboard ─── */
+.dash-stats-grid { display: grid; gap: 8px; grid-template-columns: repeat(2, 1fr); }
+.dash-charts-grid { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+@media (max-width: 480px) {
+  .dash-stats-grid { grid-template-columns: 1fr 1fr; }
+  .dash-charts-grid { grid-template-columns: 1fr; }
+  .stat-card-lg .stat-val { font-size: 24px; }
+  .profile-stat-row { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 600px) {
+  .dash-stats-grid { grid-template-columns: repeat(4, 1fr); }
+}
 `;
 
 // ───────────── Donut Chart ─────────────
@@ -981,6 +1054,7 @@ function DonutChart({ value, max, color, size = 60, label }) {
 }
 
 // ───────────── Bar Chart ─────────────
+// eslint-disable-next-line no-unused-vars
 function BarChart({ data, height = 120 }) {
   const max = Math.max(...data.map(d => d.value), 1);
   return (
@@ -1339,7 +1413,8 @@ export default function App() {
     }
   }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const adminLog = (action, user) => {
+  // eslint-disable-next-line no-unused-vars
+const adminLog = (action, user) => {
     const entry = { id: Date.now(), action, user: user || "الأدمن", time: new Date().toLocaleString("ar-EG") };
     setLogs(prev => { const updated = [entry, ...prev].slice(0, 100); save("logs", updated); return updated; });
   };
@@ -1418,7 +1493,7 @@ export default function App() {
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 18 }}>الطالبية</div>
+                <div className="logo-text" style={{ fontSize: 18 }}>اكتوبر</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
@@ -1469,8 +1544,11 @@ export default function App() {
                 payments={payments}
                 events={events}
                 coachAttendance={coachAttendance}
+                setCoachAttendance={(d) => { setCoachAttendance(d); save("coachAttendance", d); }}
                 trainingSettings={trainingSettings}
                 editRequests={editRequests}
+                messages={messages}
+                setMessages={(d) => { setMessages(d); save("messages", d); }}
               />
             ) : (
               <CoachView
@@ -1664,7 +1742,7 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
     const pm = payments[p.id];
     const h = (pm?.history||[]).find(h=>h.date?.startsWith(currentMonth));
     const st = SUB_TYPES.find(s=>s.label===playerDetails[p.id]?.subType);
-    return s + (h?.amount || pm?.amount || st?.price || 300);
+    return s + (h?.amount || pm?.amount || st?.price || SUB_TYPES[SUB_TYPES.length-1].price);
   }, 0);
 
   // متوسط الحضور
@@ -1739,89 +1817,104 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
   }));
 
   return (
-    <div>
+    <div className="page-transition">
+      {/* ─── Stats Grid (Mobile Responsive) ─── */}
+      <div className="dash-stats-grid" style={{ marginBottom: 12 }}>
+        {[
+          { val: players.length,               label: "لاعبين",         icon: "👥", color: "var(--accent2)",  accent: "#1e6fbf" },
+          { val: activePlayers.length,          label: "مشتركين نشطين", icon: "✅", color: "#00d4aa",         accent: "#00d4aa" },
+          { val: monthCollected.toLocaleString(), label: "جنيه الشهر",  icon: "💰", color: "var(--yellow)",   accent: "#c9a84c" },
+          { val: `${avgAtt}%`,                  label: "متوسط الحضور",  icon: "📊", color: "var(--accent3)",  accent: "#2d8ae0" },
+        ].map((s, i) => (
+          <div key={i} className="stat-card-lg" style={{ "--card-accent": s.accent }}>
+            <div className="stat-icon">{s.icon}</div>
+            <div className="stat-val" style={{ color: s.color }}>{s.val}</div>
+            <div className="stat-lbl">{s.label}</div>
+          </div>
+        ))}
+      </div>
+
       {/* ─── تدريبات اليوم ─── */}
       <div className="card" style={{ marginBottom: 12, borderColor: todayTrainings.length>0?"var(--accent)":"var(--border)" }}>
-        <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 10, color: "var(--accent)" }}>
-          📅 تدريبات اليوم — {["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][todayIdx]}
+        <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 10, color: "var(--accent)", display: "flex", alignItems: "center", gap: 8 }}>
+          <span>📅</span>
+          <span>تدريبات اليوم</span>
+          <span style={{ color: "var(--muted)", fontWeight: 500 }}>— {["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][todayIdx]}</span>
+          {todayTrainings.length > 0 && <span className="badge badge-green" style={{ marginRight: "auto" }}>{todayTrainings.length} تدريب</span>}
         </div>
         {todayTrainings.length === 0
-          ? <div style={{ textAlign: "center", color: "var(--muted2)", fontSize: 13 }}>لا توجد تدريبات اليوم</div>
+          ? <div style={{ textAlign: "center", color: "var(--muted2)", fontSize: 13, padding: "8px 0" }}>لا توجد تدريبات اليوم 😴</div>
           : todayTrainings.map((t,i) => {
             const start = t.session?.startHour ?? 17;
             const dur   = t.session?.duration ?? 60;
             const end   = start + Math.floor(dur/60);
             return (
-              <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: "1px solid var(--border)" }}>
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < todayTrainings.length-1 ? "1px solid var(--border)" : "none" }}>
                 <div>
                   <span style={{ fontWeight: 700, fontSize: 13 }}>🥋 {t.coach.name}</span>
                   {t.multi && <span style={{ fontSize: 11, color: "var(--accent2)", marginRight: 6 }}>— {t.team.name}</span>}
-                  <span style={{ fontSize: 11, color: "var(--muted)", marginRight: 6 }}>{t.playerCount} لاعب</span>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>{t.playerCount} لاعب</div>
                 </div>
-                <span style={{ fontWeight: 800, color: "var(--accent)", fontSize: 13 }}>⏰ {start}:00 — {end}:00</span>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontWeight: 800, color: "var(--accent)", fontSize: 13 }}>⏰ {start}:00</div>
+                  <div style={{ fontSize: 10, color: "var(--muted)" }}>لـ {end}:00</div>
+                </div>
               </div>
             );
           })
         }
       </div>
 
-      {/* ─── أرقام كبيرة ─── */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 12 }}>
-        <div className="stat-card" style={{ "--accent-line": "linear-gradient(90deg,var(--accent),transparent)" }}>
-          <div style={{ fontSize: 18 }}>👥</div>
-          <div className="stat-value" style={{ color: "var(--accent)", fontSize: 26 }}>{players.length}</div>
-          <div className="stat-label">لاعب</div>
-        </div>
-        <div className="stat-card" style={{ "--accent-line": "linear-gradient(90deg,var(--yellow),transparent)" }}>
-          <div style={{ fontSize: 18 }}>💰</div>
-          <div className="stat-value" style={{ color: "var(--yellow)", fontSize: 22 }}>{monthCollected.toLocaleString()}</div>
-          <div className="stat-label">جنيه هذا الشهر</div>
-        </div>
-        <div className="stat-card" style={{ "--accent-line": "linear-gradient(90deg,var(--accent2),transparent)" }}>
-          <div style={{ fontSize: 18 }}>📊</div>
-          <div className="stat-value" style={{ color: "var(--accent2)", fontSize: 26 }}>{avgAtt}%</div>
-          <div className="stat-label">متوسط الحضور</div>
-        </div>
-      </div>
-
       {/* ─── سداد هذا الشهر ─── */}
       <div className="card" style={{ marginBottom: 12 }}>
-        <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8, color: "var(--accent2)" }}>
-          💰 سداد {MONTHS_AR[now.getMonth()]} — {payRate}%
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <div style={{ fontWeight: 800, fontSize: 13, color: "var(--accent2)" }}>💰 سداد {MONTHS_AR[now.getMonth()]}</div>
+          <span style={{ fontWeight: 900, fontSize: 20, color: payRate>=80?"var(--accent)":payRate>=50?"var(--yellow)":"var(--red)" }}>{payRate}%</span>
         </div>
-        <div style={{ height: 10, background: "var(--surface2)", borderRadius: 5, overflow: "hidden", marginBottom: 8 }}>
-          <div style={{ height: "100%", width: `${payRate}%`, background: payRate>=80?"var(--accent)":payRate>=50?"var(--yellow)":"var(--red)", borderRadius: 5, transition: "width 0.6s" }} />
+        <div style={{ height: 12, background: "var(--surface2)", borderRadius: 6, overflow: "hidden", marginBottom: 10 }}>
+          <div style={{ height: "100%", width: `${payRate}%`, background: payRate>=80?"linear-gradient(90deg,#00d4aa,var(--accent))":payRate>=50?"linear-gradient(90deg,var(--yellow),#e07a30)":"linear-gradient(90deg,var(--red),#c03030)", borderRadius: 6, transition: "width 0.8s cubic-bezier(0.22,1,0.36,1)" }} />
         </div>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--muted)" }}>
-          <span style={{ color: "var(--accent)", fontWeight: 700 }}>✅ {paidThisMonth} سددوا</span>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+          <span style={{ color: "#00d4aa", fontWeight: 700 }}>✅ {paidThisMonth} سددوا</span>
+          <span style={{ color: "var(--muted)", fontWeight: 600 }}>{players.length} إجمالي</span>
           <span style={{ color: "var(--red)", fontWeight: 700 }}>❌ {unpaidThisMonth} لم يسددوا</span>
         </div>
       </div>
 
-      {/* ─── Charts ─── */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 12 }}>
+      {/* ─── Charts (Mobile Responsive) ─── */}
+      <div className="dash-charts-grid" style={{ marginBottom: 12 }}>
         {/* حضور آخر 6 شهور */}
-        <div className="card">
-          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8, color: "var(--accent)" }}>📋 حضور آخر 6 شهور</div>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 70 }}>
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10, color: "var(--accent)", display: "flex", justifyContent: "space-between" }}>
+            <span>📋 حضور آخر 6 شهور</span>
+            <span style={{ color: "var(--muted)", fontWeight: 500 }}>{monthlyAttData[5]?.rate}% الشهر</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 80 }}>
             {monthlyAttData.map((m,i) => (
-              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>
-                <div style={{ width: "100%", height: `${m.rate}%`, minHeight: m.rate>0?4:0, background: `linear-gradient(to top,var(--accent),rgba(0,212,170,0.3))`, borderRadius: "3px 3px 0 0", transition: "height 0.5s" }} />
-                <div style={{ fontSize: 9, color: "var(--muted)", whiteSpace: "nowrap" }}>{m.label}</div>
+              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
                 <div style={{ fontSize: 9, fontWeight: 700, color: "var(--accent)" }}>{m.rate}%</div>
+                <div style={{ width: "100%", flex: 1, display: "flex", alignItems: "flex-end" }}>
+                  <div style={{ width: "100%", height: `${Math.max(m.rate, 3)}%`, background: i===5 ? "linear-gradient(to top,var(--accent),rgba(201,168,76,0.4))" : "linear-gradient(to top,var(--accent2),rgba(30,111,191,0.3))", borderRadius: "4px 4px 0 0", transition: "height 0.6s ease", opacity: 0.6 + i * 0.07 }} />
+                </div>
+                <div style={{ fontSize: 9, color: "var(--muted)", whiteSpace: "nowrap" }}>{m.label}</div>
               </div>
             ))}
           </div>
         </div>
         {/* سداد آخر 6 شهور */}
-        <div className="card">
-          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8, color: "var(--yellow)" }}>💰 سداد آخر 6 شهور</div>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 70 }}>
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10, color: "var(--yellow)", display: "flex", justifyContent: "space-between" }}>
+            <span>💰 سداد آخر 6 شهور</span>
+            <span style={{ color: "var(--muted)", fontWeight: 500 }}>{monthlyPayData[5]?.rate}% الشهر</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 80 }}>
             {monthlyPayData.map((m,i) => (
-              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>
-                <div style={{ width: "100%", height: `${m.rate}%`, minHeight: m.rate>0?4:0, background: `linear-gradient(to top,var(--yellow),rgba(255,195,0,0.3))`, borderRadius: "3px 3px 0 0", transition: "height 0.5s" }} />
-                <div style={{ fontSize: 9, color: "var(--muted)", whiteSpace: "nowrap" }}>{m.label}</div>
+              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
                 <div style={{ fontSize: 9, fontWeight: 700, color: "var(--yellow)" }}>{m.rate}%</div>
+                <div style={{ width: "100%", flex: 1, display: "flex", alignItems: "flex-end" }}>
+                  <div style={{ width: "100%", height: `${Math.max(m.rate, 3)}%`, background: i===5 ? "linear-gradient(to top,var(--yellow),rgba(201,168,76,0.4))" : "linear-gradient(to top,#a07830,rgba(160,120,48,0.3))", borderRadius: "4px 4px 0 0", transition: "height 0.6s ease", opacity: 0.6 + i * 0.07 }} />
+                </div>
+                <div style={{ fontSize: 9, color: "var(--muted)", whiteSpace: "nowrap" }}>{m.label}</div>
               </div>
             ))}
           </div>
@@ -1848,7 +1941,6 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
         <div className="card" style={{ marginBottom: 12 }}>
           <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8, color: "var(--yellow)" }}>🏆 أفضل 3 لاعبين حضوراً</div>
           {top3.map((p,i) => {
-            const pd = playerDetails[p.id]||{};
             const coach = coaches.find(c=>c.id===p.coachId);
             const medals = ["🥇","🥈","🥉"]; const colors = ["#FFD700","#C0C0C0","#CD7F32"];
             return (
@@ -1989,7 +2081,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
               return `🥋 ${c.name}: ${cp.length} لاعب (${active} نشط)`;
             }),
             "━━━━━━━━━━━━━━━",
-            `💰 الإيرادات: ${activeP.reduce((sum, p) => { const st = SUB_TYPES.find(s => s.label === (playerDetails[p.id]?.subType)); return sum + (st ? st.price : 300); }, 0)} جنيه`,
+            `💰 الإيرادات: ${activeP.reduce((sum, p) => { const st = SUB_TYPES.find(s => s.label === (playerDetails[p.id]?.subType)); return sum + (st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price); }, 0)} جنيه`,
           ].join("\n");
           shareWhatsApp(lines);
         }} className="btn btn-primary" style={{ flex: 1 }}>📤 واتساب</button>
@@ -2046,7 +2138,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
 }
 
 // ═══════════════════════════════ SUPERVISOR DASHBOARD ═══════════════════════════════
-function SupervisorDashboard({ supervisor, coaches, players, playerDetails, attendance, payments, events, coachAttendance, trainingSettings, editRequests }) {
+function SupervisorDashboard({ supervisor, coaches, players, playerDetails, attendance, payments, events, coachAttendance, setCoachAttendance, trainingSettings, editRequests, messages, setMessages }) {
   const [tab, setTab] = useState("overview");
   const myCoaches = coaches.filter(c => (supervisor.supervisedCoachIds||[]).includes(c.id));
   const myPlayers = players.filter(p => myCoaches.some(c => c.id === p.coachId));
@@ -2084,7 +2176,8 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
       </div>
 
       <div className="tab-bar">
-        {[["overview","📊 عامة"],["coaches","🥋 المدربون"],["players","👥 اللاعبون"],["payments","💰 السداد"],["attendance","📋 الحضور"],["events","🏆 الفعاليات"],
+        {[["overview","📊 عامة"],["coaches","🥋 المدربون"],["players","👥 اللاعبون"],["payments","💰 السداد"],["attendance","📋 الحضور"],["coachAtt","👔 حضور المدربين"],["events","🏆 الفعاليات"],
+          ["weeklyReport","📊 أسبوعي"],["compare","📈 مقارنة"],["coachNotes","📝 ملاحظات"],["alerts","⚠️ تنبيهات"],["messages","💬 رسائل"],
           [pendingReqs.length > 0 ? "requests" : "requests", pendingReqs.length > 0 ? `📋 طلبات (${pendingReqs.length}) 🔴` : "📋 طلبات"]
         ].map(([k,l]) => <button key={k} onClick={() => setTab(k)} className={`tab-item ${tab===k?"active":""}`}>{l}</button>)}
       </div>
@@ -2247,7 +2340,7 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
                 {unpaid.map(p => (
                   <div key={p.id} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: "1px solid var(--border)", fontSize: 13 }}>
                     <span style={{ fontWeight: 700 }}>{p.name}</span>
-                    <span style={{ color: "var(--red)" }}>{SUB_TYPES.find(s=>s.label===(playerDetails[p.id]?.subType))?.price||300} جنيه</span>
+                    <span style={{ color: "var(--red)" }}>{SUB_TYPES.find(s=>s.label===(playerDetails[p.id]?.subType))?.price||SUB_TYPES[SUB_TYPES.length-1].price} جنيه</span>
                   </div>
                 ))}
               </div>
@@ -2302,6 +2395,15 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
         </div>
       )}
 
+      {/* حضور المدربين */}
+      {tab === "coachAtt" && (
+        <SupervisorCoachAttendance
+          myCoaches={myCoaches}
+          coachAttendance={coachAttendance}
+          MONTHS_AR={MONTHS_AR}
+        />
+      )}
+
       {/* الفعاليات */}
       {tab === "events" && (
         <div>
@@ -2349,9 +2451,312 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
           <div style={{ fontSize: 11, color: "var(--muted)", textAlign: "center", marginTop: 8 }}>الموافقة تتم من الأدمن فقط</div>
         </div>
       )}
+
+      {/* تقرير أسبوعي */}
+      {tab === "weeklyReport" && (() => {
+        const today = new Date();
+        const weekStart = new Date(today); weekStart.setDate(today.getDate() - today.getDay());
+        const weekDays = Array.from({length:7}, (_,i) => { const d=new Date(weekStart); d.setDate(weekStart.getDate()+i); return d.toISOString().split("T")[0]; });
+        return (
+          <div>
+            <div className="card" style={{ marginBottom:12, borderColor:"var(--accent2)" }}>
+              <div style={{ fontWeight:800, fontSize:14, color:"var(--accent2)", marginBottom:6 }}>📊 تقرير الأسبوع الحالي</div>
+              <div style={{ fontSize:11, color:"var(--muted)" }}>{weekDays[0]} ← {weekDays[6]}</div>
+            </div>
+            {myCoaches.map(c => {
+              const cp = myPlayers.filter(p=>p.coachId===c.id);
+              // حضور اللاعبين هذا الأسبوع
+              const weekKeys = Object.keys(attendance).filter(k=>{ const pk=parseAttKey(k); return pk && String(pk.coachId)===String(c.id) && weekDays.includes(pk.date); });
+              const totalSlots = cp.length * weekKeys.length;
+              const presentSlots = weekKeys.reduce((s,k)=>s+cp.filter(p=>attendance[k]?.[p.id]==="present").length,0);
+              const weekAttRate = totalSlots ? Math.round((presentSlots/totalSlots)*100) : 0;
+              // حضور المدرب هذا الأسبوع
+              const coachPresentDays = weekDays.filter(d=>coachAttendance?.[d]?.[c.id]==="present").length;
+              const coachAbsentDays  = weekDays.filter(d=>coachAttendance?.[d]?.[c.id]==="absent").length;
+              // سداد اللاعبين
+              const paidW = cp.filter(p=>getPaidThisMonth(p.id)).length;
+              return (
+                <div key={c.id} className="card" style={{ marginBottom:10 }}>
+                  <div style={{ fontWeight:800, fontSize:14, marginBottom:10 }}>🥋 {c.name}</div>
+                  <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:6, marginBottom:8 }}>
+                    <div style={{ textAlign:"center", background:"rgba(0,212,170,0.08)", borderRadius:10, padding:"8px 4px" }}>
+                      <div style={{ fontSize:18, fontWeight:900, color:"var(--accent)" }}>{weekAttRate}%</div>
+                      <div style={{ fontSize:10, color:"var(--muted)" }}>حضور اللاعبين</div>
+                    </div>
+                    <div style={{ textAlign:"center", background:"rgba(0,153,255,0.08)", borderRadius:10, padding:"8px 4px" }}>
+                      <div style={{ fontSize:18, fontWeight:900, color:"var(--accent2)" }}>{coachPresentDays}/{weekDays.filter(d=>coachAttendance?.[d]?.[c.id]).length||"—"}</div>
+                      <div style={{ fontSize:10, color:"var(--muted)" }}>حضور المدرب</div>
+                    </div>
+                    <div style={{ textAlign:"center", background:"rgba(255,195,0,0.08)", borderRadius:10, padding:"8px 4px" }}>
+                      <div style={{ fontSize:18, fontWeight:900, color:"var(--yellow)" }}>{cp.length?Math.round((paidW/cp.length)*100):0}%</div>
+                      <div style={{ fontSize:10, color:"var(--muted)" }}>السداد</div>
+                    </div>
+                  </div>
+                  {coachAbsentDays > 0 && (
+                    <div style={{ fontSize:11, color:"var(--red)", background:"rgba(255,69,96,0.07)", borderRadius:8, padding:"6px 10px" }}>
+                      ⚠️ المدرب غاب {coachAbsentDays} {coachAbsentDays===1?"يوم":"أيام"} هذا الأسبوع
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
+      {/* مقارنة المدربين */}
+      {tab === "compare" && (() => {
+        const coachStats = myCoaches.map(c => {
+          const cp = myPlayers.filter(p=>p.coachId===c.id);
+          const attKeys = Object.keys(attendance).filter(k=>{ const pk=parseAttKey(k); return pk && String(pk.coachId)===String(c.id); });
+          const totalSlots = cp.length * attKeys.length;
+          const presentSlots = attKeys.reduce((s,k)=>s+cp.filter(p=>attendance[k]?.[p.id]==="present").length,0);
+          const attRate = totalSlots ? Math.round((presentSlots/totalSlots)*100) : 0;
+          const paidCount2 = cp.filter(p=>getPaidThisMonth(p.id)).length;
+          const payRate2 = cp.length ? Math.round((paidCount2/cp.length)*100) : 0;
+          const coachDays = Object.keys(coachAttendance||{});
+          const coachPres = coachDays.filter(d=>coachAttendance[d]?.[c.id]==="present").length;
+          const coachTotal = coachDays.filter(d=>coachAttendance[d]?.[c.id]).length;
+          const coachRate = coachTotal ? Math.round((coachPres/coachTotal)*100) : 0;
+          return { c, cp, attRate, payRate:payRate2, coachRate };
+        }).sort((a,b)=>b.attRate-a.attRate);
+
+        const best = coachStats[0];
+        return (
+          <div>
+            <div className="section-title">📈 مقارنة بين المدربين</div>
+            {best && (
+              <div className="card" style={{ marginBottom:12, borderColor:"var(--yellow)", background:"rgba(255,195,0,0.06)" }}>
+                <div style={{ fontWeight:800, fontSize:13, color:"var(--yellow)" }}>🏆 الأفضل حضور اللاعبين</div>
+                <div style={{ fontWeight:700, fontSize:15, marginTop:4 }}>🥋 {best.c.name} — {best.attRate}%</div>
+              </div>
+            )}
+            {coachStats.map(({c, cp, attRate, payRate:pr, coachRate}, i) => (
+              <div key={c.id} className="card" style={{ marginBottom:10 }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                    <span style={{ fontSize:20 }}>{i===0?"🥇":i===1?"🥈":"🥉"}</span>
+                    <div style={{ fontWeight:800, fontSize:14 }}>🥋 {c.name}</div>
+                  </div>
+                  <span className="badge badge-blue">{cp.length} لاعب</span>
+                </div>
+                {[
+                  { label:"حضور اللاعبين", val:attRate, color:attRate>=70?"var(--accent)":attRate>=40?"var(--yellow)":"var(--red)" },
+                  { label:"السداد", val:pr, color:pr>=70?"var(--accent)":pr>=40?"var(--yellow)":"var(--red)" },
+                  { label:"حضور المدرب", val:coachRate, color:coachRate>=80?"var(--accent)":coachRate>=50?"var(--yellow)":"var(--red)" },
+                ].map(({label,val,color}) => (
+                  <div key={label} style={{ marginBottom:6 }}>
+                    <div style={{ display:"flex", justifyContent:"space-between", fontSize:11, marginBottom:3 }}>
+                      <span style={{ color:"var(--muted)" }}>{label}</span>
+                      <span style={{ fontWeight:700, color }}>{val}%</span>
+                    </div>
+                    <div style={{ height:6, background:"var(--surface2)", borderRadius:3, overflow:"hidden" }}>
+                      <div style={{ height:"100%", width:`${val}%`, background:color, borderRadius:3, transition:"width 0.6s ease" }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
+      {/* ملاحظات على المدربين */}
+      {tab === "coachNotes" && (
+        <SupervisorCoachNotes supervisorId={supervisor.id} myCoaches={myCoaches} />
+      )}
+
+      {/* تنبيهات ذكية */}
+      {tab === "alerts" && (() => {
+        const alerts = [];
+        const today = new Date();
+        const todayStr = getToday();
+        myCoaches.forEach(c => {
+          // المدرب غاب اليوم
+          const todayStatus = coachAttendance?.[todayStr]?.[c.id];
+          if (todayStatus === "absent") {
+            alerts.push({ color:"var(--red)", icon:"❌", msg:`${c.name} غائب اليوم` });
+          }
+          // المدرب غاب أكتر من مرتين الأسبوع
+          const weekStart = new Date(today); weekStart.setDate(today.getDate()-today.getDay());
+          const weekDays2 = Array.from({length:7},(_,i)=>{ const d=new Date(weekStart); d.setDate(weekStart.getDate()+i); return d.toISOString().split("T")[0]; });
+          const absentThisWeek = weekDays2.filter(d=>coachAttendance?.[d]?.[c.id]==="absent").length;
+          if (absentThisWeek >= 2) {
+            alerts.push({ color:"var(--red)", icon:"⚠️", msg:`${c.name} غاب ${absentThisWeek} أيام هذا الأسبوع` });
+          }
+          // لاعبين حضورهم أقل من 50%
+          const cp = myPlayers.filter(p=>p.coachId===c.id);
+          const lowAtt = cp.filter(p=>getAttRate(p.id,c.id)<50);
+          if (lowAtt.length > 0) {
+            alerts.push({ color:"var(--yellow)", icon:"📋", msg:`${lowAtt.length} لاعب عند ${c.name} حضورهم أقل من 50%` });
+          }
+          // لاعبين مش مسددين
+          const unpaid = cp.filter(p=>!getPaidThisMonth(p.id));
+          if (unpaid.length > 0) {
+            alerts.push({ color:"var(--yellow)", icon:"💰", msg:`${unpaid.length} لاعب عند ${c.name} لم يسددوا هذا الشهر` });
+          }
+        });
+        return (
+          <div>
+            <div className="section-title">⚠️ تنبيهات ذكية</div>
+            {alerts.length === 0
+              ? <div className="card" style={{ textAlign:"center", color:"var(--muted2)", padding:32 }}>✅ كل شيء على ما يرام!</div>
+              : alerts.map((a,i) => (
+                <div key={i} className="card" style={{ marginBottom:8, borderColor:a.color, background:`${a.color}11` }}>
+                  <div style={{ fontWeight:700, fontSize:13 }}>{a.icon} {a.msg}</div>
+                </div>
+              ))
+            }
+          </div>
+        );
+      })()}
+
+      {/* رسائل */}
+      {tab === "messages" && (
+        <InternalMessages user={supervisor} coaches={coaches} messages={messages} setMessages={setMessages} />
+      )}
     </div>
   );
 }
+
+// ─────────── SupervisorCoachNotes ───────────
+function SupervisorCoachNotes({ supervisorId, myCoaches }) {
+  const [coachNotes, setCoachNotes] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(`supNotes_${supervisorId}`) || "{}"); } catch { return {}; }
+  });
+  const saveNote = (coachId, val) => {
+    const updated = { ...coachNotes, [coachId]: val };
+    setCoachNotes(updated);
+    localStorage.setItem(`supNotes_${supervisorId}`, JSON.stringify(updated));
+  };
+  return (
+    <div>
+      <div className="section-title">📝 ملاحظات على المدربين</div>
+      {myCoaches.map(c => (
+        <div key={c.id} className="card" style={{ marginBottom:10 }}>
+          <div style={{ fontWeight:700, fontSize:14, marginBottom:8 }}>🥋 {c.name}</div>
+          <textarea className="input-field" style={{ height:80, resize:"none", marginBottom:0 }}
+            placeholder="اكتب ملاحظاتك على المدرب..."
+            value={coachNotes[c.id]||""}
+            onChange={e=>saveNote(c.id, e.target.value)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─────────── SupervisorCoachAttendance (عرض فقط) ───────────
+function SupervisorCoachAttendance({ myCoaches, coachAttendance, MONTHS_AR }) {
+  const now = new Date();
+  const [innerTab, setInnerTab] = useState("record");
+  const [selectedDate, setSelectedDate] = useState(getToday());
+  const [selectedMonth, setSelectedMonth] = useState(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`);
+
+  const getStatus = (coachId, date) => coachAttendance?.[date]?.[coachId] || null;
+
+  const getMonthStats = (coachId) => {
+    const [yr, mo] = selectedMonth.split("-").map(Number);
+    const days = Object.keys(coachAttendance || {}).filter(d => {
+      const dd = new Date(d);
+      return dd.getFullYear() === yr && dd.getMonth() + 1 === mo;
+    });
+    const present = days.filter(d => coachAttendance[d]?.[coachId] === "present").length;
+    const absent  = days.filter(d => coachAttendance[d]?.[coachId] === "absent").length;
+    const late    = days.filter(d => coachAttendance[d]?.[coachId] === "late").length;
+    return { present, absent, late, total: days.length };
+  };
+
+  if (myCoaches.length === 0) {
+    return (
+      <div className="card" style={{ textAlign: "center", color: "var(--muted2)", padding: 32 }}>
+        <div style={{ fontSize: 32, marginBottom: 8 }}>👔</div>
+        <div>لا يوجد مدربين تحت إشرافك</div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="tab-bar">
+        {[["record","📋 حضور اليوم"],["report","📊 تقرير شهري"]].map(([k,l]) => (
+          <button key={k} onClick={() => setInnerTab(k)} className={`tab-item ${innerTab===k?"active":""}`}>{l}</button>
+        ))}
+      </div>
+
+      {innerTab === "record" && (
+        <div>
+          <div className="card" style={{ marginBottom: 12 }}>
+            <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 6 }}>📅 اختار اليوم</label>
+            <input type="date" className="input-field" style={{ marginBottom: 0 }} value={selectedDate}
+              onChange={e => setSelectedDate(e.target.value)} max={getToday()} />
+          </div>
+          {myCoaches.map(c => {
+            const status = getStatus(c.id, selectedDate);
+            return (
+              <div key={c.id} className="card" style={{ marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>🥋 {c.name}</div>
+                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
+                    {status === "present" ? "✅ حاضر" : status === "absent" ? "❌ غائب" : status === "late" ? "⏰ متأخر" : "— لم يسجّل الأدمن بعد"}
+                  </div>
+                </div>
+                <span className={`badge ${status==="present"?"badge-green":status==="absent"?"badge-red":status==="late"?"badge-yellow":"badge-blue"}`} style={{ fontSize: 12 }}>
+                  {status==="present"?"✅ حاضر":status==="absent"?"❌ غائب":status==="late"?"⏰ متأخر":"—"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {innerTab === "report" && (
+        <div>
+          <div className="card" style={{ marginBottom: 12 }}>
+            <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 6 }}>📅 اختار الشهر</label>
+            <input type="month" className="input-field" style={{ marginBottom: 0 }} value={selectedMonth}
+              onChange={e => setSelectedMonth(e.target.value)} />
+          </div>
+          {myCoaches.map(c => {
+            const s = getMonthStats(c.id);
+            const rate = s.total ? Math.round((s.present / s.total) * 100) : 0;
+            const [yr, mo] = selectedMonth.split("-").map(Number);
+            const absentDays = Object.keys(coachAttendance || {}).filter(d => {
+              const dd = new Date(d);
+              return dd.getFullYear() === yr && dd.getMonth()+1 === mo && coachAttendance[d]?.[c.id] === "absent";
+            });
+            return (
+              <div key={c.id} className="card" style={{ marginBottom: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>🥋 {c.name}</div>
+                  <span className={`badge ${rate>=80?"badge-green":rate>=50?"badge-blue":"badge-red"}`}>{rate}% حضور</span>
+                </div>
+                <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                  {[
+                    { val: s.present, label: "حاضر",  color: "var(--accent)", bg: "rgba(0,212,170,0.1)" },
+                    { val: s.absent,  label: "غائب",   color: "var(--red)",    bg: "rgba(255,69,96,0.1)" },
+                    { val: s.late,    label: "متأخر",  color: "var(--yellow)", bg: "rgba(255,165,0,0.1)" },
+                    { val: s.total,   label: "إجمالي", color: "var(--muted2)", bg: "rgba(255,255,255,0.05)" },
+                  ].map((item, i) => (
+                    <div key={i} style={{ flex: 1, textAlign: "center", background: item.bg, borderRadius: 10, padding: "8px 4px" }}>
+                      <div style={{ fontSize: 20, fontWeight: 900, color: item.color }}>{item.val}</div>
+                      <div style={{ fontSize: 10, color: "var(--muted)" }}>{item.label}</div>
+                    </div>
+                  ))}
+                </div>
+                {absentDays.length > 0 && (
+                  <div style={{ fontSize: 11, color: "var(--red)", background: "rgba(255,69,96,0.07)", borderRadius: 8, padding: "6px 10px" }}>
+                    📅 أيام الغياب: {absentDays.join(" ، ")}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 // ─────────── Admin Coaches ───────────
 function AdminCoaches({ coaches, setCoaches, players, setPlayers, playerDetails }) {
@@ -2648,7 +3053,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               "المدرب": coach?.name || "",
               "الفرقة": teamName,
               "الحزام": pd.belt || "أبيض",
-              "نوع الاشتراك": pd.subType || "اكاديمية",
+              "نوع الاشتراك": pd.subType || "ابيض حتي بني 2",
               "تاريخ الميلاد": pd.birthdate || "",
               "السن": age,
               "تاريخ الانضمام": pd.joinDate || "",
@@ -2670,12 +3075,13 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
         {/* تحميل نموذج الاستيراد */}
         <button onClick={() => {
           if (!window.XLSX) return showToast("جاري تحميل مكتبة الإكسل...", "info");
+          // eslint-disable-next-line no-unused-vars
           const coachRow = coaches.filter(c => !c.isAdmin).map(c => {
             const teams = getCoachTeams(c);
             return teams.map(tm => `${c.name} (${tm.name})`).join(" / ");
           }).join(" | ");
           const beltList = ["أبيض","أصفر","برتقالي","أخضر","أزرق","بني","أسود"].join(" | ");
-          const subList = ["اكاديمية","تجهيزي"].join(" | ");
+          const subList = ["ابيض حتي بني 2","شهري","ربع سنوي","نصف سنوي","سنوي"].join(" | ");
           const template = [
             {
               "الاسم": "اسم اللاعب كاملاً",
@@ -2698,7 +3104,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 "المدرب": c.name,
                 "الفرقة": tm.name,
                 "الحزام": "أبيض",
-                "نوع الاشتراك": "اكاديمية",
+                "نوع الاشتراك": "شهري",
                 "تاريخ الميلاد": "2008-01-01",
                 "تاريخ الانضمام": getToday(),
                 "الوزن (كجم)": "50",
@@ -2850,7 +3256,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                         <div style={{ fontSize: 11, color: "var(--muted2)", marginBottom: 8, fontWeight: 700 }}>📅 تاريخ الأحزمة — اضغط للتعديل:</div>
                         {pd.beltHistory.map((h, i) => {
                           const beltObj = BELTS.find(b => b.label === h.belt);
-                          const fDate = formatDate(h.date) || String(h.date || "");
+
                           const isLast = i === pd.beltHistory.length - 1;
                           return (
                             <div key={i} style={{ padding: "8px 0", borderBottom: i < pd.beltHistory.length - 1 ? "1px solid var(--border)" : "none" }}>
@@ -2988,7 +3394,7 @@ function AdminPayments({ players, payments, setPayments, playerDetails = {}, coa
   useEffect(() => {
     const isCurrentMonth = yr === now.getFullYear() && mo === now.getMonth() + 1;
     setPayDate(isCurrentMonth ? getToday() : `${yr}-${String(mo).padStart(2,"0")}-01`);
-  }, [selectedMonth]);
+  }, [selectedMonth]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // هل اللاعب سدد في الشهر المختار؟
   const getPaidInMonth = (pId) => {
@@ -3011,7 +3417,7 @@ function AdminPayments({ players, payments, setPayments, playerDetails = {}, coa
 
   const getSubPrice = (pId) => {
     const st = SUB_TYPES.find(s => s.label === playerDetails[pId]?.subType);
-    return st ? st.price : 300;
+    return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price;
   };
 
   const filtered = players.filter(p => {
@@ -3355,7 +3761,7 @@ function AdminRenewalAlerts({ players, payments, playerDetails, coaches }) {
   const renewNext  = players.filter(p => isPaidMonth(p.id, curKey) && !isPaidMonth(p.id, nextKey));
 
   const getCoach = (coachId) => coaches.find(c => c.id === coachId)?.name || "—";
-  const getPrice = (pId) => { const st = SUB_TYPES.find(s => s.label === playerDetails[pId]?.subType); return st ? st.price : 300; };
+  const getPrice = (pId) => { const st = SUB_TYPES.find(s => s.label === playerDetails[pId]?.subType); return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price; };
 
   return (
     <div>
@@ -3622,6 +4028,7 @@ function AdminPlayerAttendance({ players, attendance, coaches, playerDetails }) 
 // ─────────── AdminArchive (أرشيف اللاعبين) ───────────
 function AdminArchive({ archivedPlayers, setArchivedPlayers, players, setPlayers, playerDetails, coaches }) {
   const [search, setSearch] = useState("");
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const filtered = (archivedPlayers || []).filter(p => p.name.includes(search));
 
@@ -3636,13 +4043,38 @@ function AdminArchive({ archivedPlayers, setArchivedPlayers, players, setPlayers
     showToast(`🗑️ تم حذف ${p.name} نهائياً`, "info");
   };
 
+  const deleteAll = () => {
+    setArchivedPlayers([]);
+    setConfirmClearAll(false);
+    showToast("🗑️ تم حذف كل الأرشيف نهائياً", "info");
+  };
+
   const getCoach = (coachId) => coaches.find(c => c.id === coachId)?.name || "—";
 
   return (
     <div>
-      <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 14, color: "var(--accent2)" }}>
-        🗂️ أرشيف اللاعبين
-        <span className="badge badge-blue" style={{ marginRight: 8 }}>{(archivedPlayers||[]).length}</span>
+      {confirmClearAll && (
+        <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:8888, display:"flex", alignItems:"center", justifyContent:"center" }}>
+          <div style={{ background:"var(--surface)", border:"1px solid var(--red)", borderRadius:20, padding:28, maxWidth:320, width:"90%", textAlign:"center", direction:"rtl" }}>
+            <div style={{ fontSize:36, marginBottom:12 }}>⚠️</div>
+            <p style={{ fontWeight:700, fontSize:15, marginBottom:6, color:"var(--text)" }}>حذف كل الأرشيف نهائياً؟</p>
+            <p style={{ fontSize:12, color:"var(--red)", marginBottom:20 }}>({(archivedPlayers||[]).length} لاعب) — لا يمكن التراجع</p>
+            <div style={{ display:"flex", gap:10 }}>
+              <button onClick={deleteAll} className="btn btn-red" style={{ flex:1 }}>نعم، احذف كل شيء</button>
+              <button onClick={() => setConfirmClearAll(false)} className="btn btn-ghost" style={{ flex:1 }}>إلغاء</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+        <div style={{ fontWeight:800, fontSize:15, color:"var(--accent2)" }}>
+          🗂️ أرشيف اللاعبين
+          <span className="badge badge-blue" style={{ marginRight:8 }}>{(archivedPlayers||[]).length}</span>
+        </div>
+        {(archivedPlayers||[]).length > 0 && (
+          <button onClick={() => setConfirmClearAll(true)} className="btn btn-sm btn-red">🗑️ حذف كل الأرشيف</button>
+        )}
       </div>
 
       {(archivedPlayers||[]).length === 0 ? (
@@ -3696,7 +4128,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
 
   const getSubPrice = (pId) => {
     const st = SUB_TYPES.find(s => s.label === playerDetails[pId]?.subType);
-    return st ? st.price : 300;
+    return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price;
   };
 
   const getPaidEntry = (pId) => {
@@ -4461,7 +4893,6 @@ function AdminSeasonManager({ currentSeason, setCurrentSeason, seasonsArchive, s
   };
 
   const SeasonDetail = ({ s }) => {
-    const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
     return (
       <div className="card" style={{ marginBottom: 14, borderColor: "var(--accent2)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
@@ -6348,7 +6779,7 @@ function CoachPayments({ myPlayers, payments, setPayments, playerDetails, coach 
 
   const getSubPrice = (pId) => {
     const st = SUB_TYPES.find(s => s.label === (playerDetails?.[pId]?.subType));
-    return st ? st.price : 300;
+    return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price;
   };
 
   const filtered = myPlayers.filter(p => {
@@ -6480,7 +6911,6 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
     String(p.coachId) === String(coach.id) &&
     String(getPlayerTeamId(p, playerDetails, coach)) === String(selectedTeamId)
   );
-  const allMyPlayers = players.filter(p => String(p.coachId) === String(coach.id));
 
   // مفتاح الحضور والجدول للفرقة المختارة
   const teamScheduleKey = getScheduleKey(coach.id, selectedTeamId);
