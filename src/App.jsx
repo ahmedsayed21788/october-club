@@ -342,6 +342,83 @@ const formatDate = (dateStr) => {
   return dateStr;
 };
 
+// ─────────── تحويل تاريخ Excel (Serial Number) إلى تاريخ YYYY-MM-DD ───────────
+// Excel بيخزن التواريخ كرقم تسلسلي (مثلاً 40142 = 14 يناير 2009)
+// عدد الأيام من 1 يناير 1900 (مع تصحيح خطأ السنة الكبيسة بتاع Excel)
+const excelSerialToDate = (serial) => {
+  const utcDays = Math.floor(serial - 25569); // 25569 = الفرق بين 1/1/1900 و 1/1/1970
+  const utcValue = utcDays * 86400; // ثواني
+  const d = new Date(utcValue * 1000);
+  return d;
+};
+
+// تطبيع أي قيمة تاريخ (نص، رقم إكسل، أو Date object) إلى صيغة YYYY-MM-DD موحدة
+const normalizeDateValue = (val) => {
+  if (val === null || val === undefined || val === "") return "";
+
+  // لو رقم (Excel serial date) — أي رقم بين 1 و 100000 تقريباً يبقى تاريخ إكسل غالباً
+  if (typeof val === "number" || (typeof val === "string" && /^\d+(\.\d+)?$/.test(val.trim()))) {
+    const num = Number(val);
+    // أرقام أصغر من 1000 مش منطقي تكون تاريخ (يمكن غلط إدخال) — نتجاهلها
+    if (num > 1000 && num < 100000) {
+      const d = excelSerialToDate(num);
+      if (!isNaN(d.getTime())) {
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth()+1).padStart(2,"0");
+        const dd = String(d.getDate()).padStart(2,"0");
+        return `${yyyy}-${mm}-${dd}`;
+      }
+    }
+    return ""; // رقم غريب مش تاريخ منطقي
+  }
+
+  // لو نص بالفعل بصيغة YYYY-MM-DD
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    // لو بصيغة DD/MM/YYYY أو D/M/YYYY
+    const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (slashMatch) {
+      const [, dd, mm, yyyy] = slashMatch;
+      return `${yyyy}-${mm.padStart(2,"0")}-${dd.padStart(2,"0")}`;
+    }
+    // محاولة أخيرة: نخلي JS يفهمها
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime()) && parsed.getFullYear() > 1900 && parsed.getFullYear() < 2100) {
+      const yyyy = parsed.getFullYear();
+      const mm = String(parsed.getMonth()+1).padStart(2,"0");
+      const dd = String(parsed.getDate()).padStart(2,"0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    return "";
+  }
+
+  // لو Date object (بعض نسخ XLSX بترجعها كده مباشرة)
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    const yyyy = val.getFullYear();
+    const mm = String(val.getMonth()+1).padStart(2,"0");
+    const dd = String(val.getDate()).padStart(2,"0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  return "";
+};
+
+// حساب العمر بأمان من أي صيغة تاريخ ميلاد
+const calcAge = (birthdate) => {
+  const normalized = normalizeDateValue(birthdate);
+  if (!normalized) return null;
+  const bd = new Date(normalized);
+  if (isNaN(bd.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - bd.getFullYear();
+  const m = today.getMonth() - bd.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < bd.getDate())) age--;
+  // عمر منطقي بس (0-100)
+  if (age < 0 || age > 100) return null;
+  return age;
+};
+
 
 // ─────────── واتساب شير ───────────
 const shareWhatsApp = (text) => {
@@ -349,11 +426,59 @@ const shareWhatsApp = (text) => {
   window.open(`https://wa.me/?text=${encoded}`, "_blank");
 };
 
-// ─────────── PWA — تسجيل Service Worker ───────────
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+// ─────────── PWA — تسجيل Service Worker + Push ───────────
+// ── تصحيح الـ Viewport والموبايل ──
+(function() {
+  // Viewport
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp) vp.content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
+  else { const m = document.createElement("meta"); m.name="viewport"; m.content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"; document.head.appendChild(m); }
+
+  // PWA Meta Tags
+  const metas = [
+    ["mobile-web-app-capable", "yes"],
+    ["apple-mobile-web-app-capable", "yes"],
+    ["apple-mobile-web-app-status-bar-style", "black-translucent"],
+    ["theme-color", "#04080f"],
+  ];
+  metas.forEach(([name, content]) => {
+    if (!document.querySelector(`meta[name="${name}"]`)) {
+      const m = document.createElement("meta");
+      m.name = name; m.content = content;
+      document.head.appendChild(m);
+    }
   });
+})();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", async () => {
+    try {
+      const reg = await navigator.serviceWorker.register("/service-worker.js");
+      window._swReg = reg;
+
+      // طلب إذن الإشعارات
+      if ("Notification" in window && Notification.permission === "default") {
+        // سنطلب الإذن بعد أول تفاعل من المستخدم
+        const askOnce = () => {
+          Notification.requestPermission();
+          window.removeEventListener("click", askOnce);
+        };
+        window.addEventListener("click", askOnce, { once: true });
+      }
+    } catch (e) {}
+  });
+}
+
+// إرسال إشعار محلي
+function sendLocalNotification(title, body, icon = "/icon-192.png") {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try {
+    if (window._swReg) {
+      window._swReg.showNotification(title, { body, icon, badge: "/icon-192.png", dir: "rtl", lang: "ar" });
+    } else {
+      new Notification(title, { body, icon });
+    }
+  } catch (e) {}
 }
 
 // زرار تثبيت التطبيق
@@ -376,10 +501,10 @@ function PWAInstallButton() {
     const handler = (e) => { e.preventDefault(); pwaInstallPrompt = e; setVisible(true); };
     const onInstalled = () => { setIsInstalled(true); setVisible(false); };
     window.addEventListener("beforeinstallprompt", handler);
-    window.addEventListener("appinstalled", isInstalled);
+    window.addEventListener("appinstalled", onInstalled);
     // لو الجهاز يدعم PWA وفيه prompt محفوظ
     if (pwaInstallPrompt) setVisible(true);
-    return () => { window.removeEventListener("beforeinstallprompt", handler); window.removeEventListener("appinstalled", isInstalled); };
+    return () => { window.removeEventListener("beforeinstallprompt", handler); window.removeEventListener("appinstalled", onInstalled); };
   }, []);
   if (!visible) return null;
   return (
@@ -513,7 +638,7 @@ const getSmartAlerts = (players, attendance, payments, coaches, playerDetails = 
 
     // عيد ميلاد النهارده
     if (pd.birthdate) {
-      const bd = pd.birthdate && typeof pd.birthdate === "string" ? new Date(pd.birthdate) : new Date();
+      const bd = normalizeDateValue(pd.birthdate) ? new Date(normalizeDateValue(pd.birthdate)) : new Date();
       if (bd.getDate() === today.getDate() && bd.getMonth() === today.getMonth()) {
         const age = today.getFullYear() - bd.getFullYear();
         alerts.push({ type: "birthday", msg: `🎂 عيد ميلاد ${p.name} النهارده! (${age} سنة)`, coach: coach?.name, color: "var(--yellow)", icon: "🎂" });
@@ -578,7 +703,16 @@ function ConfirmModal({ open, msg, onConfirm, onCancel }) {
 
 const globalCSS = `
 @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800;900&display=swap');
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* {
+  box-sizing: border-box; margin: 0; padding: 0;
+  /* منع الـ blue highlight لما تضغط */
+  -webkit-tap-highlight-color: transparent;
+  /* منع تحديد النص بالغلط */
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* السماح بالكتابة في الـ inputs */
+input, textarea, select { -webkit-user-select: text; user-select: text; }
 :root {
   /* Premium Blue & Gold Theme */
   --bg: #04080f;
@@ -636,7 +770,31 @@ const globalCSS = `
 @keyframes shimmer { 0% { background-position: -200px 0; } 100% { background-position: 200px 0; } }
 @keyframes barGrow { from { width: 0%; } to { width: var(--target-w); } }
 
-body { background: var(--bg); font-family: 'Tajawal', sans-serif; direction: rtl; color: var(--text); min-height: 100vh; }
+html {
+  height: 100%;
+  overflow-x: hidden;
+  /* منع الشاشة من الطفو عند السحب */
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}
+body {
+  background: var(--bg);
+  font-family: 'Tajawal', sans-serif;
+  direction: rtl;
+  color: var(--text);
+  min-height: 100%;
+  min-height: 100dvh; /* dynamic viewport height للموبايل */
+  overflow-x: hidden;
+  /* منع bounce effect على iOS */
+  overscroll-behavior-y: none;
+  /* منع تحريك الشاشة عرضياً */
+  overscroll-behavior-x: none;
+  /* ثبيت الـ position على iOS Safari */
+  position: relative;
+  /* منع text size adjustment على الموبايل */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 
 .card {
   background: var(--surface);
@@ -685,6 +843,9 @@ select.input-field option { background: var(--surface); }
   gap: 8px;
   transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
   font-size: 14px;
+  /* ضغط فوري من غير تأخير 300ms */
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
 }
 .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
 .btn:active { transform: translateY(0); }
@@ -1029,6 +1190,134 @@ select.input-field option { background: var(--surface); }
 @media (min-width: 600px) {
   .dash-stats-grid { grid-template-columns: repeat(4, 1fr); }
 }
+
+/* ── Bottom Navigation (Mobile) ── */
+.bottom-nav {
+  display: none;
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  z-index: 999;
+  padding: 6px 0 max(6px, env(safe-area-inset-bottom));
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.bottom-nav-inner {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+}
+.bnav-item {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 10px; border-radius: 12px; border: none; background: transparent;
+  color: var(--muted2); cursor: pointer; transition: all 0.2s; flex: 1;
+  font-family: "Tajawal", sans-serif; font-size: 10px; min-width: 0;
+}
+.bnav-item .bnav-icon { font-size: 20px; line-height: 1; }
+.bnav-item.active { color: var(--accent); }
+.bnav-item.active .bnav-icon { filter: drop-shadow(0 0 4px var(--accent)); }
+.bnav-badge {
+  position: absolute; top: -2px; right: -4px;
+  background: var(--red); color: white; font-size: 9px; font-weight: 900;
+  border-radius: 8px; padding: 0 4px; min-width: 14px; text-align: center; line-height: 14px;
+}
+
+@media (max-width: 640px) {
+  .bottom-nav { display: block; }
+  .app-content { padding-bottom: 70px !important; }
+  .tab-bar { display: none !important; }
+  .mobile-section-tabs { display: flex !important; }
+  /* تثبيت الشاشة على الموبايل */
+  html, body {
+    overscroll-behavior: none !important;
+    overflow-x: hidden !important;
+  }
+  /* منع الـ rubber band effect على iOS */
+  #root {
+    overflow-x: hidden;
+    min-height: 100dvh;
+    position: relative;
+  }
+  /* Bigger touch targets */
+  .btn { min-height: 42px; }
+  .input-field { font-size: 16px !important; }
+  /* Cards on mobile */
+  .card { border-radius: 14px; padding: 14px; }
+}
+@media (min-width: 641px) {
+  .mobile-section-tabs { display: none !important; }
+  .bottom-nav { display: none !important; }
+}
+
+/* ── Page transitions ── */
+@keyframes pageSlideIn { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+@keyframes fadeInUp    { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+@keyframes scaleIn     { from { opacity:0; transform:scale(0.97); }     to { opacity:1; transform:scale(1); } }
+.tab-content-enter     { animation: fadeInUp 0.28s cubic-bezier(0.22,1,0.36,1) both; }
+
+/* ── Skeleton Loading ── */
+.skeleton {
+  background: linear-gradient(90deg, var(--surface2) 25%, var(--surface) 50%, var(--surface2) 75%);
+  background-size: 200% 100%;
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+  border-radius: 8px;
+}
+@keyframes skeletonPulse { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.skeleton-card { border-radius: 18px; height: 80px; margin-bottom: 10px; }
+.skeleton-stat { border-radius: 18px; height: 90px; }
+.skeleton-line { height: 14px; border-radius: 6px; margin-bottom: 8px; }
+.skeleton-line.short { width: 60%; }
+.skeleton-line.medium { width: 80%; }
+
+/* ── Global Search ── */
+.global-search-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+  z-index: 9000; display: flex; align-items: flex-start;
+  justify-content: center; padding-top: 80px;
+  backdrop-filter: blur(8px);
+  animation: fadeInUp 0.2s ease;
+}
+.global-search-box {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 20px; width: 90%; max-width: 500px;
+  overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+}
+.global-search-input {
+  width: 100%; padding: 16px 20px; background: transparent;
+  border: none; outline: none; color: var(--text);
+  font-family: "Tajawal",sans-serif; font-size: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.global-search-result {
+  padding: 12px 20px; cursor: pointer; transition: background 0.15s;
+  display: flex; align-items: center; gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.global-search-result:hover { background: var(--surface2); }
+.global-search-result:last-child { border-bottom: none; }
+
+/* ── Weekly Report Alert ── */
+.weekly-alert-dot {
+  position: absolute; top: -3px; right: -3px;
+  width: 8px; height: 8px; background: var(--red);
+  border-radius: 50%; border: 2px solid var(--surface);
+}
+/* mobile section tabs (for inner sections) */
+.mobile-section-tabs {
+  display: none;
+  overflow-x: auto; gap: 6px; padding: 4px 0 8px;
+  scrollbar-width: none;
+}
+.mobile-section-tabs::-webkit-scrollbar { display: none; }
+.mobile-section-tabs button {
+  flex-shrink: 0; padding: 7px 14px; border-radius: 20px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--muted2); font-size: 12px; cursor: pointer;
+  font-family: "Tajawal", sans-serif; white-space: nowrap; transition: all 0.2s;
+}
+.mobile-section-tabs button.active {
+  background: linear-gradient(135deg,#c9a84c,#a07830); color: white; border-color: transparent;
+}
 `;
 
 // ───────────── Donut Chart ─────────────
@@ -1231,7 +1520,7 @@ const printPlayerCard = (player, pd, coach) => {
     <div class="belt">🥋 حزام ${pd.belt || "أبيض"}</div>
     <div class="info">
       <div><span class="label">المدرب: </span><span class="val">${coach?.name || "---"}</span></div>
-      ${pd.birthdate ? `<div><span class="label">مواليد: </span><span class="val">${new Date(pd.birthdate).getFullYear()}</span></div>` : ""}
+      ${normalizeDateValue(pd.birthdate) ? `<div><span class="label">مواليد: </span><span class="val">${new Date(normalizeDateValue(pd.birthdate)).getFullYear()}</span></div>` : ""}
       ${pd.phone ? `<div><span class="label">التليفون: </span><span class="val">${pd.phone}</span></div>` : ""}
       ${pd.subType ? `<div><span class="label">الاشتراك: </span><span class="val">${pd.subType}</span></div>` : ""}
       ${pd.joinDate ? `<div><span class="label">الانضمام: </span><span class="val">${pd.joinDate}</span></div>` : ""}
@@ -1303,7 +1592,11 @@ export default function App() {
   const [logs, setLogs] = useState([]);
   const [playerExtra, setPlayerExtra] = useState({});
   const [trainingSettings, setTrainingSettings] = useState({ startHour: 17, duration: 90 });
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(() => {
+    const saved = localStorage.getItem("darkMode");
+    if (saved !== null) return saved !== "false";
+    return window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)").matches : true;
+  });
   const [messages, setMessages] = useState([]);
   const [trainingPlan, setTrainingPlan] = useState({});
   const [coachAttendance, setCoachAttendance] = useState({});
@@ -1438,6 +1731,21 @@ const adminLog = (action, user) => {
     }
   };
 
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  // ESC to close search
+  useEffect(() => {
+    const handler = (e) => { if (e.key === "Escape") setShowGlobalSearch(false); };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  // Weekly report alert (every Sunday)
+  const [weeklyAlertDismissed, setWeeklyAlertDismissed] = useState(() => {
+    return localStorage.getItem("weeklyAlertDismissed") === getToday();
+  });
+  const isSunday = new Date().getDay() === 0;
+  const showWeeklyAlert = isSunday && !weeklyAlertDismissed && user?.isAdmin;
+
   if (loading) return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", background: "var(--bg)", fontFamily: "'Tajawal',sans-serif", direction: "rtl" }}>
       <style>{`
@@ -1476,10 +1784,21 @@ const adminLog = (action, user) => {
     <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100vh", background: "var(--bg)", color: "var(--text)" }}>
       <style>{globalCSS}</style>
       <ToastContainer />
+      {showGlobalSearch && (
+        <GlobalSearch players={players} coaches={coaches} playerDetails={playerDetails} payments={payments} onClose={()=>setShowGlobalSearch(false)} />
+      )}
       {!user ? (
         <LoginPage coaches={coaches} onLogin={setUser} />
       ) : (
         <>
+          {/* Weekly Report Alert */}
+          {showWeeklyAlert && (
+            <div style={{background:"linear-gradient(90deg,rgba(201,168,76,0.15),rgba(0,153,255,0.1))",borderBottom:"1px solid rgba(201,168,76,0.3)",padding:"8px 16px",display:"flex",alignItems:"center",gap:10,direction:"rtl"}}>
+              <span style={{fontSize:18}}>📊</span>
+              <span style={{fontSize:13,fontWeight:700,flex:1}}>تقرير الأسبوع جاهز — اضغط لعرضه</span>
+              <button onClick={()=>{setWeeklyAlertDismissed(true);localStorage.setItem("weeklyAlertDismissed",getToday());}} style={{background:"none",border:"none",color:"var(--muted)",cursor:"pointer",fontSize:16}}>✕</button>
+            </div>
+          )}
           <div className="header-bar">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {!user.isAdmin && <CoachAvatar coach={user} size={40} />}
@@ -1493,7 +1812,7 @@ const adminLog = (action, user) => {
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 18 }}>اكتوبر</div>
+                <div className="logo-text" style={{ fontSize: 18 }}>الطالبية</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
@@ -1506,12 +1825,13 @@ const adminLog = (action, user) => {
                   {saveStatus==="saving" ? "⏳ جاري الحفظ..." : saveStatus==="saved" ? "✅ تم الحفظ" : "❌ خطأ في الحفظ"}
                 </div>
               )}
+              <button onClick={()=>setShowGlobalSearch(true)} style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:12,width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",fontSize:16,color:"var(--muted2)",flexShrink:0}} title="بحث سريع">🔍</button>
               <NotificationBell isAdmin={user.isAdmin} />
-              <ThemeToggle darkMode={darkMode} setDarkMode={setDarkMode} />
+              <ThemeToggle darkMode={darkMode} setDarkMode={(v) => { setDarkMode(v); localStorage.setItem("darkMode", String(v)); }} />
               <button onClick={() => { setUser(null); showToast("تم تسجيل الخروج بنجاح", "info"); }} className="btn btn-ghost btn-sm">خروج</button>
             </div>
           </div>
-          <div style={{ maxWidth: 720, margin: "0 auto", padding: "16px" }}>
+          <div className="app-content" style={{ maxWidth: 720, margin: "0 auto", padding: "16px" }}>
             {user.isAdmin ? (
               <AdminDashboard
                 coaches={coaches} setCoaches={(d) => { setCoaches(d); save("coaches", d); }}
@@ -1578,6 +1898,213 @@ const adminLog = (action, user) => {
 }
 
 // ═══════════════════════════════ LOGIN ═══════════════════════════
+
+// ─────────── GlobalSearch ───────────
+function GlobalSearch({ players, coaches, playerDetails, payments, onClose }) {
+  const [q, setQ] = useState("");
+  const inputRef = useRef(null);
+  useEffect(() => { inputRef.current?.focus(); }, []);
+
+  const results = q.trim().length < 2 ? [] : (() => {
+    const out = [];
+    // لاعبين
+    players.filter(p => p.name.includes(q)).slice(0,5).forEach(p => {
+      const coach = coaches.find(c=>c.id===p.coachId);
+      const pd = playerDetails[p.id]||{};
+      const paid = checkSubStatus(payments[p.id]?.date).valid;
+      out.push({ type:"player", icon:"👤", title:p.name, sub:`${coach?.name||"—"} · ${pd.belt||"أبيض"} · ${paid?"✅ نشط":"❌ منتهي"}`, color:"var(--accent2)" });
+    });
+    // مدربين
+    coaches.filter(c=>!c.isAdmin&&c.name.includes(q)).slice(0,3).forEach(c => {
+      const cp = players.filter(p=>p.coachId===c.id).length;
+      out.push({ type:"coach", icon:"🥋", title:c.name, sub:`مدرب · ${cp} لاعب`, color:"var(--accent)" });
+    });
+    return out;
+  })();
+
+  return (
+    <div className="global-search-overlay" onClick={e=>e.target===e.currentTarget&&onClose()}>
+      <div className="global-search-box">
+        <div style={{display:"flex",alignItems:"center",gap:10,padding:"4px 20px 0"}}>
+          <span style={{fontSize:18,color:"var(--muted)"}}>🔍</span>
+          <input ref={inputRef} className="global-search-input" placeholder="ابحث عن لاعب أو مدرب..." value={q} onChange={e=>setQ(e.target.value)} />
+          <button onClick={onClose} style={{background:"none",border:"none",color:"var(--muted)",fontSize:18,cursor:"pointer",padding:4}}>✕</button>
+        </div>
+        {q.length >= 2 && (
+          results.length === 0
+            ? <div style={{padding:"24px",textAlign:"center",color:"var(--muted2)",fontSize:13}}>لا نتائج لـ "{q}"</div>
+            : results.map((r,i) => (
+              <div key={i} className="global-search-result">
+                <div style={{width:36,height:36,borderRadius:12,background:`${r.color}22`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>{r.icon}</div>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontWeight:700,fontSize:14,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.title}</div>
+                  <div style={{fontSize:11,color:"var(--muted)",marginTop:2}}>{r.sub}</div>
+                </div>
+                <span style={{fontSize:10,background:`${r.color}22`,color:r.color,padding:"2px 8px",borderRadius:10}}>{r.type==="player"?"لاعب":"مدرب"}</span>
+              </div>
+            ))
+        )}
+        {q.length === 0 && (
+          <div style={{padding:"20px",textAlign:"center",color:"var(--muted2)",fontSize:12}}>
+            <div style={{fontSize:32,marginBottom:8}}>🔍</div>
+            ابدأ الكتابة للبحث...
+          </div>
+        )}
+        <div style={{padding:"8px 20px",borderTop:"1px solid var(--border)",fontSize:10,color:"var(--muted)",textAlign:"center"}}>اضغط ESC للإغلاق</div>
+      </div>
+    </div>
+  );
+}
+
+
+// ─────────── TabContent (animation wrapper) ───────────
+function TabContent({ tabKey, children }) {
+  return (
+    <div key={tabKey} className="tab-content-enter">
+      {children}
+    </div>
+  );
+}
+
+// ─────────── SkeletonDashboard ───────────
+function SkeletonDashboard() {
+  return (
+    <div style={{paddingBottom:4}}>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+        {[0,1,2,3].map(i=><div key={i} className="skeleton skeleton-stat"/>)}
+      </div>
+      <div className="skeleton skeleton-card" style={{height:120,marginBottom:12}}/>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+        <div className="skeleton" style={{height:100,borderRadius:18}}/>
+        <div className="skeleton" style={{height:100,borderRadius:18}}/>
+      </div>
+      {[0,1,2].map(i=>(
+        <div key={i} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:18,padding:14,marginBottom:10}}>
+          <div className="skeleton skeleton-line medium" style={{marginBottom:12}}/>
+          <div className="skeleton skeleton-line short"/>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─────────── PlayerProfileModal ───────────
+function PlayerProfileModal({ player, playerDetails, attendance, payments, coaches, onClose }) {
+  const pd = playerDetails[player.id] || {};
+  const coach = coaches.find(c=>c.id===player.coachId);
+  const now = new Date();
+  const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+
+  // حساب الحضور
+  const attKeys = Object.keys(attendance).filter(k=>{const pk=parseAttKey(k);return pk&&String(pk.coachId)===String(player.coachId);});
+  const presCount = attKeys.filter(k=>attendance[k]?.[player.id]==="present").length;
+  const absCount  = attKeys.filter(k=>attendance[k]?.[player.id]==="absent").length;
+  const lateCount = attKeys.filter(k=>attendance[k]?.[player.id]==="late").length;
+  const attRate = attKeys.length ? Math.round((presCount/attKeys.length)*100) : 0;
+
+  // آخر 6 شهور حضور
+  const last6 = Array.from({length:6},(_,i)=>{
+    const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
+    const mKey = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    const mKeys = attKeys.filter(k=>{const pk=parseAttKey(k);return pk&&pk.date.startsWith(mKey);});
+    const pres = mKeys.filter(k=>attendance[k]?.[player.id]==="present").length;
+    return { label:MONTHS_AR[d.getMonth()].slice(0,3), val:mKeys.length?Math.round((pres/mKeys.length)*100):0 };
+  }).reverse();
+
+  const maxBar = Math.max(...last6.map(m=>m.val),1);
+  const pm = payments[player.id];
+  const paid = checkSubStatus(pm?.date).valid;
+  const subType = SUB_TYPES.find(s=>s.label===pd.subType);
+  const age = calcAge(pd.birthdate);
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.75)",zIndex:8000,display:"flex",alignItems:"flex-end",justifyContent:"center",backdropFilter:"blur(6px)"}}
+      onClick={e=>e.target===e.currentTarget&&onClose()}>
+      <div style={{background:"var(--surface)",borderRadius:"24px 24px 0 0",width:"100%",maxWidth:520,maxHeight:"90vh",overflowY:"auto",animation:"fadeInUp 0.3s ease"}}
+        className="tab-content-enter">
+        {/* Header */}
+        <div style={{background:"linear-gradient(135deg,#0a1628,#1a2d50)",padding:"20px 20px 24px",position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",top:-30,right:-30,width:120,height:120,background:"rgba(201,168,76,0.08)",borderRadius:"50%"}}/>
+          <button onClick={onClose} style={{position:"absolute",top:16,left:16,background:"rgba(255,255,255,0.1)",border:"none",borderRadius:10,width:32,height:32,color:"white",cursor:"pointer",fontSize:16}}>✕</button>
+          <div style={{display:"flex",alignItems:"center",gap:14,position:"relative",zIndex:1}}>
+            <div style={{width:60,height:60,borderRadius:20,background:"linear-gradient(135deg,#c9a84c,#a07830)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,flexShrink:0}}>
+              {pd.gender==="female"?"👧":"👦"}
+            </div>
+            <div>
+              <div style={{fontWeight:900,fontSize:18,color:"white"}}>{player.name}</div>
+              <div style={{fontSize:12,color:"rgba(255,255,255,0.6)",marginTop:3}}>
+                {coach?.name||"—"} · {pd.belt||"أبيض"}{age?` · ${age} سنة`:""}
+              </div>
+              <div style={{display:"flex",gap:6,marginTop:6}}>
+                <span style={{fontSize:10,background:paid?"rgba(0,212,170,0.2)":"rgba(255,69,96,0.2)",color:paid?"var(--accent)":"var(--red)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>
+                  {paid?"✅ اشتراك نشط":"❌ منتهي"}
+                </span>
+                {pd.regFeePaid && <span style={{fontSize:10,background:"rgba(30,111,191,0.2)",color:"var(--accent2)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>🏷 قيد مسدد</span>}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{padding:"16px"}}>
+          {/* إحصائيات سريعة */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,marginBottom:14}}>
+            {[
+              {val:`${attRate}%`,label:"الحضور",color:attRate>=70?"var(--accent)":attRate>=40?"var(--yellow)":"var(--red)"},
+              {val:presCount,label:"حضر",color:"var(--accent)"},
+              {val:absCount,label:"غاب",color:"var(--red)"},
+              {val:lateCount,label:"تأخر",color:"var(--yellow)"},
+            ].map(({val,label,color})=>(
+              <div key={label} style={{background:"var(--surface2)",borderRadius:14,padding:"10px 6px",textAlign:"center"}}>
+                <div style={{fontSize:18,fontWeight:900,color,lineHeight:1}}>{val}</div>
+                <div style={{fontSize:10,color:"var(--muted)",marginTop:3}}>{label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* رسم الحضور */}
+          <div style={{background:"var(--surface2)",borderRadius:16,padding:"12px 14px",marginBottom:14}}>
+            <div style={{fontSize:12,fontWeight:700,color:"var(--accent)",marginBottom:10}}>📊 الحضور آخر 6 شهور</div>
+            <div style={{display:"flex",alignItems:"flex-end",gap:4,height:50}}>
+              {last6.map((m,i)=>(
+                <div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,height:"100%",justifyContent:"flex-end"}}>
+                  <div style={{width:"100%",height:`${Math.max((m.val/maxBar)*100,4)}%`,background:i===5?"var(--accent)":"rgba(0,212,170,0.3)",borderRadius:"3px 3px 0 0",transition:"height 0.6s ease"}}/>
+                  <div style={{fontSize:8,color:"var(--muted)"}}>{m.label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* بيانات الاشتراك */}
+          <div style={{background:"var(--surface2)",borderRadius:16,padding:"12px 14px",marginBottom:14}}>
+            <div style={{fontSize:12,fontWeight:700,color:"var(--yellow)",marginBottom:10}}>💰 الاشتراك</div>
+            {[
+              ["النوع", subType?.label||"—"],
+              ["السعر", subType?`${subType.price} جنيه`:"—"],
+              ["آخر سداد", pm?.date?formatDate(pm.date):"لم يسدد"],
+              ["الحالة", paid?"نشط ✅":"منتهي ❌"],
+            ].map(([k,v])=>(
+              <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px solid var(--border)"}}>
+                <span style={{fontSize:12,color:"var(--muted)"}}>{k}</span>
+                <span style={{fontSize:12,fontWeight:700}}>{v}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* بيانات شخصية */}
+          {(pd.phone||pd.birthdate||pd.address) && (
+            <div style={{background:"var(--surface2)",borderRadius:16,padding:"12px 14px"}}>
+              <div style={{fontSize:12,fontWeight:700,color:"var(--accent2)",marginBottom:10}}>📋 بيانات شخصية</div>
+              {pd.phone && <div style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px solid var(--border)"}}><span style={{fontSize:12,color:"var(--muted)"}}>التليفون</span><span style={{fontSize:12,fontWeight:700}}>{pd.phone}</span></div>}
+              {normalizeDateValue(pd.birthdate) && <div style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px solid var(--border)"}}><span style={{fontSize:12,color:"var(--muted)"}}>تاريخ الميلاد</span><span style={{fontSize:12,fontWeight:700}}>{formatDate(normalizeDateValue(pd.birthdate))}{age?` (${age} سنة)`:""}</span></div>}
+              {pd.address && <div style={{display:"flex",justifyContent:"space-between",padding:"6px 0"}}><span style={{fontSize:12,color:"var(--muted)"}}>العنوان</span><span style={{fontSize:12,fontWeight:700}}>{pd.address}</span></div>}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function LoginPage({ coaches, onLogin }) {
   const [u, setU] = useState(""); const [p, setP] = useState("");
   const [audioReady, setAudioReady] = useState(false);
@@ -1655,15 +2182,62 @@ function LoginPage({ coaches, onLogin }) {
 // ═══════════════════════════════ ADMIN ═══════════════════════════
 function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, setAttendance, payments, setPayments, notes, setNotes, playerDetails, setPlayerDetails, events, setEvents, logs, setLogs, playerExtra, setPlayerExtra, trainingSettings, setTrainingSettings, messages, setMessages, coachAttendance, setCoachAttendance, editRequests, setEditRequests, archivedPlayers, setArchivedPlayers, currentSeason, setCurrentSeason, seasonsArchive, setSeasonsArchive, adminPhone, setAdminPhone, clubConfig, setClubConfig }) {
   const [tab, setTab] = useState("dashboard");
+  const [playerFilter, setPlayerFilter] = useState({ belt:"all", status:"all", coach:"all" });
   const expired = players.filter(p => !checkSubStatus(payments[p.id]?.date).valid);
   const active = players.filter(p => checkSubStatus(payments[p.id]?.date).valid);
   const totalAttDays = players.reduce((sum, p) => sum + getDetailedAttendance(p.id, p.coachId, attendance).count, 0);
   const avgAtt = players.length ? Math.round(totalAttDays / players.length) : 0;
+  const pendingReqsCount = (editRequests||[]).filter(r=>r.status==="pending").length;
+  const unreadMsgs = (messages||[]).filter(m=>!m.read && m.to===100).length;
+
+  // Bottom nav groups: each group has a main tab + sub-tabs shown on mobile
+  const adminBnav = [
+    { key:"dashboard", icon:"🏠", label:"رئيسية" },
+    { key:"players",   icon:"👥", label:"لاعبين"  },
+    { key:"coachAtt",  icon:"📋", label:"حضور"    },
+    { key:"payments",  icon:"💰", label:"مالية"   },
+    { key:"more",      icon:"⋯",  label:"المزيد"  },
+  ];
+
+  // "المزيد" drawer state
+  const [showMore, setShowMore] = useState(false);
+
+  const handleBnav = (key) => {
+    if (key === "more") { setShowMore(s=>!s); return; }
+    setTab(key); setShowMore(false);
+  };
+
+  const activeGroup = adminBnav.find(n => n.key === tab)?.key || (showMore?"more":"dashboard");
 
   return (
     <div>
-      {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr 1fr", gap: 8, marginBottom: 16 }}>
+      {/* ─── Bottom Nav (Mobile) ─── */}
+      <div className="bottom-nav">
+        <div className="bottom-nav-inner">
+          {adminBnav.map(n => (
+            <button key={n.key} className={`bnav-item ${activeGroup===n.key||tab===n.key?"active":""}`} onClick={()=>handleBnav(n.key)} style={{position:"relative"}}>
+              <span className="bnav-icon">{n.icon}</span>
+              <span>{n.label}</span>
+              {n.key==="players" && pendingReqsCount>0 && <span className="bnav-badge">{pendingReqsCount}</span>}
+              {n.key==="dashboard" && unreadMsgs>0 && <span className="bnav-badge">{unreadMsgs}</span>}
+            </button>
+          ))}
+        </div>
+        {/* More drawer */}
+        {showMore && (
+          <div style={{padding:"10px 12px 4px",borderTop:"1px solid var(--border)",display:"flex",flexWrap:"wrap",gap:6}}>
+            {[["coaches","🏅 مدربين"],["analytics","📈 تحليلات"],["coachStats","📊 إحصائيات"],["playerAtt","📋 حضور اللاعبين"],["renewals","⚠️ تجديد"],["schedule","🗓️ جدول"],["editReqs", pendingReqsCount>0?`📋 طلبات (${pendingReqsCount})`:"📋 طلبات"],["monthlyReport","📄 تقرير مالي"],["events","🏆 فعاليات"],["calendar","📅 تقويم"],["messages","💬 رسائل"],["alerts","🔔 تنبيهات"],["leaderboard","🏅 ترتيب"],["reports","📊 تقارير"],["archive","🗂️ الأرشيف"],["logs","📋 سجل"],["season","🗓️ موسم"],["settings","⚙️ إعدادات"],["reset","🔄 إعادة"],["clubPDF","📄 تقرير PDF"],["seasonCompare","📊 مقارنة"]].map(([k,l])=>(
+              <button key={k} onClick={()=>{setTab(k);setShowMore(false);}}
+                style={{padding:"7px 12px",borderRadius:20,border:"1px solid var(--border)",background:tab===k?"var(--accent)":"var(--surface2)",color:tab===k?"white":"var(--text)",fontSize:12,cursor:"pointer",fontFamily:"Tajawal,sans-serif",whiteSpace:"nowrap"}}>
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ─── Desktop top stats ─── */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 8, marginBottom: 16 }}>
         {[
           { val: players.length, label: "إجمالي اللاعبين", color: "var(--accent2)", icon: "👥" },
           { val: coaches.filter(c => !c.isAdmin).length, label: "المدربين", color: "var(--accent)", icon: "🏅" },
@@ -1679,15 +2253,18 @@ function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, 
         ))}
       </div>
 
+      {/* ─── Desktop tab bar (hidden on mobile by CSS) ─── */}
       <div className="tab-bar">
-        {[["dashboard", "🏠 الرئيسية"], ["reports", "📊 تقارير"], ["players", "👥 لاعبين"], ["archive", "🗂️ الأرشيف"], ["coaches", "🏅 مدربين"], ["coachStats", "📊 إحصائيات المدربين"], ["playerAtt", "📋 حضور اللاعبين"], ["renewals", "⚠️ تجديد الاشتراك"], ["coachAtt", "📋 حضور المدربين"], ["schedule", "🗓️ جدول المدربين"], ["editReqs", (editRequests||[]).filter(r=>r.status==="pending").length > 0 ? `📋 طلبات (${(editRequests||[]).filter(r=>r.status==="pending").length}) 🔴` : "📋 طلبات"], ["payments", "💰 مالية"], ["monthlyReport", "📄 تقرير مالي"], ["events", "🏆 فعاليات"], ["calendar", "📅 تقويم"], ["messages", "💬 رسائل"], ["alerts", "🔔 تنبيهات"], ["leaderboard", "🏅 ترتيب"], ["logs", "📋 سجل"], ["reset", "🔄 إعادة"], ["season", "🗓️ إدارة الموسم"], ["settings", "⚙️ إعدادات"]].map(([k, l]) => (
+        {[["dashboard", "🏠 الرئيسية"], ["reports", "📊 تقارير"], ["analytics", "📈 تحليلات"], ["players", "👥 لاعبين"], ["archive", "🗂️ الأرشيف"], ["coaches", "🏅 مدربين"], ["coachStats", "📊 إحصائيات المدربين"], ["playerAtt", "📋 حضور اللاعبين"], ["renewals", "⚠️ تجديد الاشتراك"], ["coachAtt", "📋 حضور المدربين"], ["schedule", "🗓️ جدول المدربين"], ["editReqs", pendingReqsCount > 0 ? `📋 طلبات (${pendingReqsCount}) 🔴` : "📋 طلبات"], ["payments", "💰 مالية"], ["monthlyReport", "📄 تقرير مالي"], ["events", "🏆 فعاليات"], ["calendar", "📅 تقويم"], ["messages", "💬 رسائل"], ["alerts", "🔔 تنبيهات"], ["leaderboard", "🏅 ترتيب"], ["logs", "📋 سجل"], ["reset", "🔄 إعادة"], ["season", "🗓️ إدارة الموسم"], ["settings", "⚙️ إعدادات"], ["clubPDF", "📄 تقرير PDF"], ["seasonCompare", "📊 مقارنة المواسم"]].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`tab-item ${tab === k ? "active" : ""}`}>{l}</button>
         ))}
       </div>
 
-      {tab === "dashboard" && <AdminMainDashboard coaches={coaches} players={players} attendance={attendance} payments={payments} events={events} playerDetails={playerDetails} trainingSettings={trainingSettings} coachAttendance={coachAttendance} />}
+      {tab === "dashboard" && <TabContent tabKey="dashboard"><AdminMainDashboard coaches={coaches} players={players} attendance={attendance} payments={payments} events={events} playerDetails={playerDetails} trainingSettings={trainingSettings} coachAttendance={coachAttendance} /></TabContent>}
       {tab === "reports" && <AdminReports coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} />}
-      {tab === "players" && <AdminPlayers coaches={coaches} players={players} setPlayers={setPlayers} playerDetails={playerDetails} setPlayerDetails={setPlayerDetails} archivedPlayers={archivedPlayers} setArchivedPlayers={setArchivedPlayers} />}
+      {tab === "analytics" && <AdminAnalytics coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} events={events} coachAttendance={coachAttendance} />}
+      {tab === "analytics" && <AdminAnalytics coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} events={events} coachAttendance={coachAttendance} />}
+      {tab === "players" && <AdminPlayers coaches={coaches} players={players} setPlayers={setPlayers} playerDetails={playerDetails} setPlayerDetails={setPlayerDetails} archivedPlayers={archivedPlayers} setArchivedPlayers={setArchivedPlayers} attendance={attendance} payments={payments} />}
       {tab === "archive" && <AdminArchive archivedPlayers={archivedPlayers} setArchivedPlayers={setArchivedPlayers} players={players} setPlayers={setPlayers} playerDetails={playerDetails} coaches={coaches} />}
       {tab === "coaches" && <AdminCoaches coaches={coaches} setCoaches={setCoaches} players={players} setPlayers={setPlayers} playerDetails={playerDetails} />}
       {tab === "coachStats" && <AdminCoachStats coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} />}
@@ -1711,18 +2288,285 @@ function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, 
       {tab === "settings" && <AdminSettings trainingSettings={trainingSettings} setTrainingSettings={setTrainingSettings} coaches={coaches} adminPhone={adminPhone} setAdminPhone={setAdminPhone} clubConfig={clubConfig} setClubConfig={setClubConfig} />}
       {tab === "logs" && <AdminLogs logs={logs} setLogs={setLogs} />}
       {tab === "reset" && <AdminReset attendance={attendance} setAttendance={setAttendance} payments={payments} setPayments={setPayments} logs={logs} setLogs={setLogs} players={players} coaches={coaches} playerDetails={playerDetails} />}
+      {tab === "clubPDF" && <AdminClubPDFReport players={players} coaches={coaches} attendance={attendance} payments={payments} playerDetails={playerDetails} coachAttendance={coachAttendance} currentSeason={currentSeason} clubConfig={clubConfig} />}
+      {tab === "seasonCompare" && <AdminSeasonCompare currentSeason={currentSeason} seasonsArchive={seasonsArchive} players={players} payments={payments} attendance={attendance} events={events} />}
+    </div>
+  );
+}
+
+
+// ─────────── AdminClubPDFReport (تقرير PDF شامل للنادي) ───────────
+function AdminClubPDFReport({ players, coaches, attendance, payments, playerDetails, coachAttendance, currentSeason, clubConfig }) {
+  const now = new Date();
+  const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
+
+  const activePlayers = players.filter(p => checkSubStatus(payments[p.id]?.date).valid);
+  const expiredPlayers = players.filter(p => !checkSubStatus(payments[p.id]?.date).valid);
+  const activeCoaches = coaches.filter(c => !c.isAdmin);
+
+  // إيرادات الشهر الحالي
+  const monthlyRevenue = players.reduce((s, p) => {
+    const pm = payments[p.id];
+    if (pm?.month === currentMonth || (pm?.date && pm.date.startsWith(currentMonth.slice(0,7)))) {
+      const st = SUB_TYPES.find(t => t.label === playerDetails[p.id]?.subType);
+      return s + (pm.amount || st?.price || 0);
+    }
+    return s;
+  }, 0);
+
+  // إيرادات القيد
+  const regRevenue = players.reduce((s, p) => {
+    const pd = playerDetails[p.id] || {};
+    return s + (pd.regFeePaid ? (pd.regFeeAmount || 0) : 0);
+  }, 0);
+
+  // حضور المدربين هذا الشهر
+  const coachAttStats = activeCoaches.map(c => {
+    const days = Object.keys(coachAttendance || {}).filter(d => d.startsWith(currentMonth.slice(0,7)));
+    const present = days.filter(d => coachAttendance[d]?.[c.id] === "present").length;
+    const total = days.filter(d => coachAttendance[d]?.[c.id]).length;
+    const players_count = players.filter(p => String(p.coachId) === String(c.id)).length;
+    return { name: c.name, present, total, players_count, rate: total ? Math.round((present/total)*100) : 0 };
+  });
+
+  // متوسط حضور اللاعبين
+  const avgAttRate = players.length ? Math.round(
+    players.reduce((s, p) => {
+      const attKeys = Object.keys(attendance).filter(k => { const pk = parseAttKey(k); return pk && String(pk.coachId) === String(p.coachId); });
+      const totalSlots = attKeys.length;
+      const presentSlots = attKeys.filter(k => attendance[k]?.[p.id] === "present").length;
+      return s + (totalSlots ? (presentSlots/totalSlots)*100 : 0);
+    }, 0) / players.length
+  ) : 0;
+
+  const printReport = () => {
+    const clubName = clubConfig?.name || "النادي";
+    const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8">
+    <title>تقرير ${clubName}</title>
+    <style>
+      * { margin:0; padding:0; box-sizing:border-box; }
+      body { font-family: 'Segoe UI', Tahoma, sans-serif; background:#fff; color:#111; padding:30px; direction:rtl; }
+      h1 { font-size:24px; color:#1a3c6e; border-bottom:3px solid #c9a84c; padding-bottom:10px; margin-bottom:6px; }
+      .meta { color:#555; font-size:13px; margin-bottom:20px; }
+      .section { margin-bottom:24px; }
+      .section h2 { font-size:16px; color:#1a3c6e; background:#f0f4ff; padding:8px 12px; border-radius:6px; margin-bottom:12px; border-right:4px solid #c9a84c; }
+      .stats-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px; }
+      .stat { background:#f8f9fa; border:1px solid #dde; border-radius:8px; padding:12px; text-align:center; }
+      .stat-val { font-size:28px; font-weight:900; color:#1a3c6e; }
+      .stat-lbl { font-size:11px; color:#666; margin-top:2px; }
+      table { width:100%; border-collapse:collapse; font-size:13px; }
+      th { background:#1a3c6e; color:#fff; padding:8px; font-weight:600; }
+      td { padding:7px 8px; border-bottom:1px solid #eee; }
+      tr:nth-child(even) td { background:#f8f9fa; }
+      .badge-ok { background:#d4f7ec; color:#0a7c52; padding:2px 8px; border-radius:20px; font-size:11px; }
+      .badge-err { background:#fde8e8; color:#b91c1c; padding:2px 8px; border-radius:20px; font-size:11px; }
+      .footer { margin-top:30px; text-align:center; color:#aaa; font-size:11px; border-top:1px solid #eee; padding-top:10px; }
+      @media print { body { padding:15px; } }
+    </style></head><body>
+    <h1>📊 تقرير ${clubName} الشامل</h1>
+    <div class="meta">الموسم: ${currentSeason} — تاريخ التقرير: ${now.toLocaleDateString("ar-EG")} — ${MONTHS_AR[now.getMonth()]} ${now.getFullYear()}</div>
+
+    <div class="section">
+      <h2>📈 ملخص عام</h2>
+      <div class="stats-grid">
+        <div class="stat"><div class="stat-val">${players.length}</div><div class="stat-lbl">إجمالي اللاعبين</div></div>
+        <div class="stat"><div class="stat-val">${activePlayers.length}</div><div class="stat-lbl">اشتراك نشط</div></div>
+        <div class="stat"><div class="stat-val">${expiredPlayers.length}</div><div class="stat-lbl">اشتراك منتهي</div></div>
+        <div class="stat"><div class="stat-val">${activeCoaches.length}</div><div class="stat-lbl">مدربين</div></div>
+        <div class="stat"><div class="stat-val">${monthlyRevenue} جنيه</div><div class="stat-lbl">إيرادات الشهر</div></div>
+        <div class="stat"><div class="stat-val">${regRevenue} جنيه</div><div class="stat-lbl">إيرادات القيد</div></div>
+        <div class="stat"><div class="stat-val">${monthlyRevenue + regRevenue} جنيه</div><div class="stat-lbl">الإجمالي</div></div>
+        <div class="stat"><div class="stat-val">${avgAttRate}%</div><div class="stat-lbl">متوسط حضور اللاعبين</div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>🥋 حضور المدربين — ${MONTHS_AR[now.getMonth()]}</h2>
+      <table><thead><tr><th>المدرب</th><th>عدد اللاعبين</th><th>أيام الحضور</th><th>نسبة الحضور</th></tr></thead><tbody>
+      ${coachAttStats.map(c => `<tr><td>${c.name}</td><td>${c.players_count}</td><td>${c.present}/${c.total||"—"}</td><td><span class="${c.rate>=70?"badge-ok":"badge-err"}">${c.rate}%</span></td></tr>`).join("")}
+      </tbody></table>
+    </div>
+
+    <div class="section">
+      <h2>👥 اللاعبين المنتهي اشتراكهم (${expiredPlayers.length})</h2>
+      <table><thead><tr><th>الاسم</th><th>المدرب</th><th>تاريخ آخر سداد</th><th>القيد</th></tr></thead><tbody>
+      ${expiredPlayers.slice(0,20).map(p => {
+        const pd = playerDetails[p.id]||{};
+        const coach = coaches.find(c=>c.id===p.coachId);
+        return `<tr><td>${p.name}</td><td>${coach?.name||"—"}</td><td>${payments[p.id]?.date||"لم يسدد"}</td><td><span class="${pd.regFeePaid?"badge-ok":"badge-err"}">${pd.regFeePaid?"مسدد":"لم يسدد"}</span></td></tr>`;
+      }).join("")}
+      ${expiredPlayers.length>20?`<tr><td colspan="4" style="text-align:center;color:#aaa">... و ${expiredPlayers.length-20} آخرين</td></tr>`:""}
+      </tbody></table>
+    </div>
+
+    <div class="footer">تم إنشاء هذا التقرير تلقائياً بواسطة نظام ${clubName} — ${new Date().toLocaleString("ar-EG")}</div>
+    </body></html>`;
+
+    const w = window.open("", "_blank");
+    if (!w) { showToast("السماح بالنوافذ المنبثقة مطلوب", "error"); return; }
+    w.document.write(html);
+    w.document.close();
+    setTimeout(() => w.print(), 600);
+  };
+
+  return (
+    <div>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+        <div className="section-title" style={{margin:0}}>📄 تقرير PDF شامل — {currentSeason}</div>
+        <button onClick={printReport} className="btn btn-accent" style={{background:"linear-gradient(135deg,#c9a84c,#a07830)",color:"white",border:"none"}}>
+          🖨️ طباعة / تنزيل PDF
+        </button>
+      </div>
+
+      {/* معاينة */}
+      <div className="card" style={{marginBottom:10}}>
+        <div style={{fontWeight:700,fontSize:13,marginBottom:10,color:"var(--accent2)"}}>📈 ملخص عام</div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:8}}>
+          {[
+            {val:players.length, label:"إجمالي اللاعبين", color:"var(--accent2)"},
+            {val:activePlayers.length, label:"اشتراك نشط", color:"var(--accent)"},
+            {val:expiredPlayers.length, label:"اشتراك منتهي", color:"var(--red)"},
+            {val:`${monthlyRevenue} جنيه`, label:"إيرادات الشهر", color:"var(--yellow)"},
+            {val:`${regRevenue} جنيه`, label:"إيرادات القيد", color:"var(--accent)"},
+            {val:`${avgAttRate}%`, label:"متوسط الحضور", color:"var(--accent2)"},
+          ].map((s,i) => (
+            <div key={i} style={{background:"var(--surface2)",borderRadius:10,padding:"10px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontSize:12,color:"var(--muted)"}}>{s.label}</span>
+              <span style={{fontWeight:900,fontSize:15,color:s.color}}>{s.val}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card" style={{marginBottom:10}}>
+        <div style={{fontWeight:700,fontSize:13,marginBottom:10,color:"var(--accent2)"}}>🥋 حضور المدربين هذا الشهر</div>
+        {coachAttStats.map((c,i) => (
+          <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,padding:"8px 10px",background:"var(--surface2)",borderRadius:10}}>
+            <div style={{fontWeight:700,fontSize:13}}>🥋 {c.name}</div>
+            <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              <span style={{fontSize:11,color:"var(--muted)"}}>{c.present}/{c.total||"—"} يوم</span>
+              <span className={`badge ${c.rate>=70?"badge-green":"badge-red"}`}>{c.rate}%</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{fontSize:11,color:"var(--muted)",textAlign:"center",marginTop:8}}>
+        💡 اضغط "طباعة / تنزيل PDF" للحصول على التقرير الكامل
+      </div>
+    </div>
+  );
+}
+
+// ─────────── AdminSeasonCompare (مقارنة المواسم) ───────────
+function AdminSeasonCompare({ currentSeason, seasonsArchive, players, payments, attendance, events }) {
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const prevSeason = seasonsArchive?.[selectedIdx];
+
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
+
+  // إحصائيات الموسم الحالي
+  const currStats = {
+    players: players.length,
+    paid: players.filter(p => checkSubStatus(payments[p.id]?.date).valid).length,
+    sessions: Object.keys(attendance).length,
+    events: events?.length || 0,
+    revenue: players.reduce((s,p) => {
+      const pm = payments[p.id];
+      if (!pm?.date) return s;
+      const st = SUB_TYPES.find(t=>t.label===players.find(pp=>pp.id===p.id)?.subType);
+      return s + (pm.amount || st?.price || 0);
+    }, 0),
+  };
+
+  const prevStats = prevSeason?.stats || null;
+
+  const diff = (curr, prev) => {
+    if (!prev) return null;
+    const d = curr - prev;
+    return { d, pct: prev ? Math.round((d/prev)*100) : 0, up: d >= 0 };
+  };
+
+  const metrics = [
+    { label:"اللاعبين", curr:currStats.players, prev:prevStats?.playersCount, icon:"👥" },
+    { label:"الجلسات", curr:currStats.sessions, prev:prevStats?.sessionsCount, icon:"📋" },
+    { label:"نسبة الحضور", curr:prevStats?.attendanceRate||0, prev:prevStats?.attendanceRate, icon:"📊", suffix:"%" },
+    { label:"الفعاليات", curr:currStats.events, prev:prevStats?.eventsCount, icon:"🏆" },
+  ];
+
+  return (
+    <div>
+      <div className="section-title">📊 مقارنة المواسم</div>
+
+      {(seasonsArchive||[]).length === 0 ? (
+        <div className="card" style={{textAlign:"center",color:"var(--muted2)",padding:32}}>
+          <div style={{fontSize:32,marginBottom:8}}>📊</div>
+          <div>لا يوجد مواسم سابقة للمقارنة</div>
+          <div style={{fontSize:11,color:"var(--muted)",marginTop:6}}>أنهِ الموسم الحالي من "إدارة الموسم" لتظهر هنا</div>
+        </div>
+      ) : (
+        <>
+          <div className="card" style={{marginBottom:12}}>
+            <label style={{fontSize:11,color:"var(--muted)",display:"block",marginBottom:6}}>اختار الموسم للمقارنة</label>
+            <select className="input-field" style={{marginBottom:0}} value={selectedIdx} onChange={e=>setSelectedIdx(Number(e.target.value))}>
+              {(seasonsArchive||[]).map((s,i) => <option key={i} value={i}>{s.name} (انتهى: {formatDate(s.endedDate)})</option>)}
+            </select>
+          </div>
+
+          {/* مقارنة جنباً لجنب */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>
+            <div className="card" style={{borderColor:"var(--accent)",textAlign:"center"}}>
+              <div style={{fontSize:11,color:"var(--muted)",marginBottom:4}}>الموسم الحالي</div>
+              <div style={{fontWeight:800,fontSize:13,color:"var(--accent)"}}>{currentSeason}</div>
+            </div>
+            <div className="card" style={{borderColor:"var(--accent2)",textAlign:"center"}}>
+              <div style={{fontSize:11,color:"var(--muted)",marginBottom:4}}>موسم المقارنة</div>
+              <div style={{fontWeight:800,fontSize:13,color:"var(--accent2)"}}>{prevSeason?.name}</div>
+            </div>
+          </div>
+
+          {metrics.map(({label,curr,prev,icon,suffix=""}) => {
+            const d = diff(curr,prev);
+            return (
+              <div key={label} className="card" style={{marginBottom:8}}>
+                <div style={{fontWeight:700,fontSize:13,marginBottom:10}}>{icon} {label}</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr auto 1fr",gap:8,alignItems:"center"}}>
+                  <div style={{textAlign:"center"}}>
+                    <div style={{fontSize:28,fontWeight:900,color:"var(--accent)"}}>{curr}{suffix}</div>
+                    <div style={{fontSize:10,color:"var(--muted)"}}>الحالي</div>
+                  </div>
+                  {d && (
+                    <div style={{textAlign:"center",padding:"6px 10px",borderRadius:10,background:d.up?"rgba(0,212,170,0.1)":"rgba(255,69,96,0.1)"}}>
+                      <div style={{fontSize:14,fontWeight:900,color:d.up?"var(--accent)":"var(--red)"}}>{d.up?"+":""}{d.d}</div>
+                      <div style={{fontSize:10,color:d.up?"var(--accent)":"var(--red)"}}>{d.up?"▲":"▼"} {Math.abs(d.pct)}%</div>
+                    </div>
+                  )}
+                  <div style={{textAlign:"center"}}>
+                    <div style={{fontSize:28,fontWeight:900,color:"var(--accent2)"}}>{prev??"—"}{prev!=null?suffix:""}</div>
+                    <div style={{fontSize:10,color:"var(--muted)"}}>السابق</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
     </div>
   );
 }
 
 // ─────────── Admin Main Dashboard ───────────
 function AdminMainDashboard({ coaches, players, attendance, payments, events, playerDetails = {}, trainingSettings, coachAttendance }) {
+  const [profilePlayer, setProfilePlayer] = useState(null);
   const now = new Date();
   const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+  const DAYS_AR = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
   const todayIdx = now.getDay();
 
-  // ─── حسابات أساسية ───
+  const activeCoaches = coaches.filter(c => !c.isAdmin && c.role !== "supervisor");
   const activePlayers = players.filter(p => checkSubStatus(payments[p.id]?.date).valid);
   const expiredPlayers = players.filter(p => !checkSubStatus(payments[p.id]?.date).valid);
 
@@ -1732,31 +2576,26 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
     if ((pm.history||[]).some(h=>h.date?.startsWith(currentMonth))) return true;
     return pm.paid && pm.date?.startsWith(currentMonth);
   };
-
   const paidThisMonth = players.filter(p => getPaidThisMonth(p.id)).length;
-  const unpaidThisMonth = players.length - paidThisMonth;
   const payRate = players.length ? Math.round((paidThisMonth/players.length)*100) : 0;
 
-  // إجمالي المحصّل هذا الشهر
   const monthCollected = players.filter(p => getPaidThisMonth(p.id)).reduce((s,p) => {
     const pm = payments[p.id];
     const h = (pm?.history||[]).find(h=>h.date?.startsWith(currentMonth));
-    const st = SUB_TYPES.find(s=>s.label===playerDetails[p.id]?.subType);
+    const st = SUB_TYPES.find(t=>t.label===playerDetails[p.id]?.subType);
     return s + (h?.amount || pm?.amount || st?.price || SUB_TYPES[SUB_TYPES.length-1].price);
   }, 0);
 
-  // متوسط الحضور
   const avgAtt = players.length ? Math.round(
     players.reduce((s,p) => {
       const keys = Object.keys(attendance).filter(k=>{const pk=parseAttKey(k);return pk&&String(pk.coachId)===String(p.coachId);});
       const pres = keys.filter(k=>attendance[k]?.[p.id]==="present").length;
-      return s + (keys.length ? Math.round((pres/keys.length)*100) : 0);
+      return s + (keys.length ? (pres/keys.length)*100 : 0);
     }, 0) / players.length
   ) : 0;
 
-  // تدريبات اليوم
   const todayTrainings = [];
-  coaches.filter(c=>!c.isAdmin && c.role!=="supervisor").forEach(c => {
+  activeCoaches.forEach(c => {
     getCoachTeams(c).forEach(tm => {
       const sch = trainingSettings?.[getScheduleKey(c.id, tm.id)];
       if (sch?.days?.includes(todayIdx)) {
@@ -1767,194 +2606,198 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
     });
   });
 
-  // أعياد ميلاد اليوم
+  const coachAttToday = activeCoaches.map(c => ({ coach: c, status: coachAttendance?.[getToday()]?.[c.id] || null }));
+  const presentCoaches = coachAttToday.filter(c=>c.status==="present").length;
+  const absentCoaches  = coachAttToday.filter(c=>c.status==="absent").length;
+
   const birthdays = players.filter(p => {
-    const bd = playerDetails[p.id]?.birthdate;
+    const bd = normalizeDateValue(playerDetails[p.id]?.birthdate);
     if (!bd) return false;
     const d = new Date(bd);
     return d.getDate()===now.getDate() && d.getMonth()===now.getMonth();
   });
 
-  // فعاليات قادمة (أقرب 3)
-  const upcomingEvents = events.filter(e=>e.date>=getToday()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
+  const upcomingEvents = (events||[]).filter(e=>e.date>=getToday()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
+  const daysToNextEvent = upcomingEvents[0] ? Math.ceil((new Date(upcomingEvents[0].date)-now)/(1000*60*60*24)) : null;
 
-  // ─── رسم بياني الحضور الشهري (آخر 6 شهور) ───
-  const monthlyAttData = Array.from({length:6}, (_,i) => {
+  const last6Months = Array.from({length:6}, (_,i) => {
     const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
-    const yr = d.getFullYear(); const mo = d.getMonth()+1;
-    const mKey = `${yr}-${String(mo).padStart(2,"0")}`;
-    const keys = Object.keys(attendance).filter(k => { const pk=parseAttKey(k); return pk && pk.date.startsWith(mKey); });
-    const totalSlots = keys.reduce((s,k)=>s+Object.keys(attendance[k]||{}).length, 0);
-    const presSlots = keys.reduce((s,k)=>s+Object.values(attendance[k]||{}).filter(v=>v==="present").length, 0);
-    const rate = totalSlots ? Math.round((presSlots/totalSlots)*100) : 0;
-    return { label: MONTHS_AR[mo-1].slice(0,3), rate };
+    const mKey = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    const keys = Object.keys(attendance).filter(k=>{ const pk=parseAttKey(k); return pk&&pk.date.startsWith(mKey); });
+    const totalSlots = keys.reduce((s,k)=>s+Object.keys(attendance[k]||{}).length,0);
+    const presSlots  = keys.reduce((s,k)=>s+Object.values(attendance[k]||{}).filter(v=>v==="present").length,0);
+    const attRate = totalSlots ? Math.round((presSlots/totalSlots)*100) : 0;
+    const paid = players.filter(p=>{const pm=payments[p.id];if(!pm)return false;if((pm.history||[]).some(h=>h.date?.startsWith(mKey)))return true;return pm.paid&&pm.date?.startsWith(mKey);}).length;
+    const payRateM = players.length ? Math.round((paid/players.length)*100) : 0;
+    return { label: MONTHS_AR[d.getMonth()].slice(0,3), attRate, payRateM };
   }).reverse();
 
-  // ─── رسم بياني السداد الشهري (آخر 6 شهور) ───
-  const monthlyPayData = Array.from({length:6}, (_,i) => {
-    const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
-    const yr = d.getFullYear(); const mo = d.getMonth()+1;
-    const mKey = `${yr}-${String(mo).padStart(2,"0")}`;
-    const paid = players.filter(p => {
-      const pm = payments[p.id];
-      if (!pm) return false;
-      if ((pm.history||[]).some(h=>h.date?.startsWith(mKey))) return true;
-      return pm.paid && pm.date?.startsWith(mKey);
-    }).length;
-    const rate = players.length ? Math.round((paid/players.length)*100) : 0;
-    return { label: MONTHS_AR[mo-1].slice(0,3), rate };
-  }).reverse();
-
-  // ─── أفضل 3 لاعبين ───
   const top3 = [...players]
-    .map(p => { const keys=Object.keys(attendance).filter(k=>{const pk=parseAttKey(k);return pk&&String(pk.coachId)===String(p.coachId);}); const pres=keys.filter(k=>attendance[k]?.[p.id]==="present").length; return {...p, presCount: pres}; })
-    .sort((a,b)=>b.presCount-a.presCount).slice(0,3);
+    .map(p => { const keys=Object.keys(attendance).filter(k=>{const pk=parseAttKey(k);return pk&&String(pk.coachId)===String(p.coachId);}); const pres=keys.filter(k=>attendance[k]?.[p.id]==="present").length; const rate=keys.length?Math.round((pres/keys.length)*100):0; return {...p, presCount:pres, rate}; })
+    .sort((a,b)=>b.rate-a.rate).slice(0,3);
 
-  // ─── حضور المدربين اليوم ───
-  const coachAttToday = coaches.filter(c=>!c.isAdmin && c.role!=="supervisor").map(c => ({
-    coach: c,
-    status: Object.entries(coachAttendance||{}).find(([d,v]) => d===getToday())?.[1]?.[c.id] || null
-  }));
+  const urgentRenewals = expiredPlayers.slice(0,4);
 
   return (
-    <div className="page-transition">
-      {/* ─── Stats Grid (Mobile Responsive) ─── */}
-      <div className="dash-stats-grid" style={{ marginBottom: 12 }}>
-        {[
-          { val: players.length,               label: "لاعبين",         icon: "👥", color: "var(--accent2)",  accent: "#1e6fbf" },
-          { val: activePlayers.length,          label: "مشتركين نشطين", icon: "✅", color: "#00d4aa",         accent: "#00d4aa" },
-          { val: monthCollected.toLocaleString(), label: "جنيه الشهر",  icon: "💰", color: "var(--yellow)",   accent: "#c9a84c" },
-          { val: `${avgAtt}%`,                  label: "متوسط الحضور",  icon: "📊", color: "var(--accent3)",  accent: "#2d8ae0" },
-        ].map((s, i) => (
-          <div key={i} className="stat-card-lg" style={{ "--card-accent": s.accent }}>
-            <div className="stat-icon">{s.icon}</div>
-            <div className="stat-val" style={{ color: s.color }}>{s.val}</div>
-            <div className="stat-lbl">{s.label}</div>
+    <div style={{paddingBottom:4}}>
+      {profilePlayer && <PlayerProfileModal player={profilePlayer} playerDetails={playerDetails} attendance={attendance} payments={payments} coaches={coaches} onClose={()=>setProfilePlayer(null)} />}
+      {birthdays.length > 0 && (
+        <div style={{background:"linear-gradient(135deg,rgba(255,195,0,0.15),rgba(255,140,0,0.08))",border:"1px solid rgba(255,195,0,0.4)",borderRadius:18,padding:"12px 16px",marginBottom:12,display:"flex",alignItems:"center",gap:12}}>
+          <span style={{fontSize:32}}>🎂</span>
+          <div style={{flex:1}}>
+            <div style={{fontWeight:800,color:"var(--yellow)",fontSize:13}}>عيد ميلاد سعيد!</div>
+            <div style={{fontSize:12,color:"var(--text)",marginTop:2}}>{birthdays.map(p=>p.name).join(" · ")}</div>
           </div>
-        ))}
+          <button onClick={()=>{ const msg=birthdays.map(p=>`🎂 عيد ميلاد سعيد ${p.name}! 🎉`).join("\n"); shareWhatsApp(msg); }}
+            style={{background:"#25D366",border:"none",borderRadius:12,padding:"8px 14px",color:"white",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"Tajawal,sans-serif",flexShrink:0}}>
+            واتساب 📤
+          </button>
+        </div>
+      )}
+
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10,marginBottom:12}}>
+        <div style={{background:"linear-gradient(135deg,#0f2040,#1a3c6e)",borderRadius:20,padding:"16px",position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",top:-20,left:-20,width:100,height:100,background:"rgba(30,111,191,0.2)",borderRadius:"50%"}}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div style={{fontSize:26,marginBottom:4}}>👥</div>
+            <div style={{fontSize:34,fontWeight:900,color:"white",lineHeight:1}}>{players.length}</div>
+            <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:4}}>إجمالي اللاعبين</div>
+            <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
+              <span style={{fontSize:10,background:"rgba(0,212,170,0.2)",color:"#00d4aa",padding:"2px 8px",borderRadius:10,fontWeight:700}}>✅ {activePlayers.length}</span>
+              <span style={{fontSize:10,background:"rgba(255,69,96,0.2)",color:"var(--red)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>❌ {expiredPlayers.length}</span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{background:"linear-gradient(135deg,#1a1400,#2d2400)",borderRadius:20,padding:"16px",position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",top:-20,right:-20,width:100,height:100,background:"rgba(201,168,76,0.15)",borderRadius:"50%"}}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div style={{fontSize:26,marginBottom:4}}>💰</div>
+            <div style={{fontSize:26,fontWeight:900,color:"var(--yellow)",lineHeight:1}}>{monthCollected.toLocaleString()}</div>
+            <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:4}}>جنيه هذا الشهر</div>
+            <div style={{marginTop:8,height:4,background:"rgba(255,255,255,0.1)",borderRadius:2,overflow:"hidden"}}>
+              <div style={{height:"100%",width:`${payRate}%`,background:"linear-gradient(90deg,var(--yellow),#e07a30)",borderRadius:2,transition:"width 1s ease"}}/>
+            </div>
+            <div style={{fontSize:10,color:"rgba(255,255,255,0.5)",marginTop:4}}>{payRate}% سددوا</div>
+          </div>
+        </div>
+
+        <div style={{background:"linear-gradient(135deg,#001a12,#00291c)",borderRadius:20,padding:"16px",position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",bottom:-20,left:-20,width:80,height:80,background:"rgba(0,212,170,0.1)",borderRadius:"50%"}}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div style={{fontSize:26,marginBottom:4}}>📊</div>
+            <div style={{fontSize:34,fontWeight:900,color:"var(--accent)",lineHeight:1}}>{avgAtt}%</div>
+            <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:4}}>متوسط الحضور</div>
+            <div style={{marginTop:8,height:4,background:"rgba(255,255,255,0.1)",borderRadius:2,overflow:"hidden"}}>
+              <div style={{height:"100%",width:`${avgAtt}%`,background:"linear-gradient(90deg,var(--accent),#00b48f)",borderRadius:2}}/>
+            </div>
+          </div>
+        </div>
+
+        <div style={{background:"linear-gradient(135deg,#150030,#240050)",borderRadius:20,padding:"16px",position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",bottom:-20,right:-20,width:80,height:80,background:"rgba(147,51,234,0.1)",borderRadius:"50%"}}/>
+          <div style={{position:"relative",zIndex:1}}>
+            <div style={{fontSize:26,marginBottom:4}}>🥋</div>
+            <div style={{fontSize:34,fontWeight:900,color:"#c084fc",lineHeight:1}}>{activeCoaches.length}</div>
+            <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:4}}>مدرب</div>
+            <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
+              {presentCoaches > 0 && <span style={{fontSize:10,background:"rgba(0,212,170,0.2)",color:"#00d4aa",padding:"2px 8px",borderRadius:10,fontWeight:700}}>✅ {presentCoaches}</span>}
+              {absentCoaches  > 0 && <span style={{fontSize:10,background:"rgba(255,69,96,0.2)",color:"var(--red)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>❌ {absentCoaches}</span>}
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* ─── تدريبات اليوم ─── */}
-      <div className="card" style={{ marginBottom: 12, borderColor: todayTrainings.length>0?"var(--accent)":"var(--border)" }}>
-        <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 10, color: "var(--accent)", display: "flex", alignItems: "center", gap: 8 }}>
-          <span>📅</span>
-          <span>تدريبات اليوم</span>
-          <span style={{ color: "var(--muted)", fontWeight: 500 }}>— {["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][todayIdx]}</span>
-          {todayTrainings.length > 0 && <span className="badge badge-green" style={{ marginRight: "auto" }}>{todayTrainings.length} تدريب</span>}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"14px 16px",marginBottom:12}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <span style={{fontSize:18}}>📅</span>
+            <span style={{fontWeight:800,fontSize:14}}>تدريبات اليوم</span>
+            <span style={{fontSize:12,color:"var(--muted)"}}>— {DAYS_AR[todayIdx]}</span>
+          </div>
+          {todayTrainings.length > 0
+            ? <span style={{fontSize:11,background:"rgba(0,212,170,0.15)",color:"var(--accent)",padding:"3px 10px",borderRadius:20,fontWeight:800}}>{todayTrainings.length} تدريب</span>
+            : <span style={{fontSize:11,color:"var(--muted)"}}>لا تدريبات 😴</span>}
         </div>
         {todayTrainings.length === 0
-          ? <div style={{ textAlign: "center", color: "var(--muted2)", fontSize: 13, padding: "8px 0" }}>لا توجد تدريبات اليوم 😴</div>
+          ? <div style={{textAlign:"center",padding:"12px 0",color:"var(--muted2)",fontSize:13}}>يوم راحة</div>
           : todayTrainings.map((t,i) => {
             const start = t.session?.startHour ?? 17;
-            const dur   = t.session?.duration ?? 60;
-            const end   = start + Math.floor(dur/60);
+            const endH  = start + Math.floor((t.session?.duration??60)/60);
             return (
-              <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: i < todayTrainings.length-1 ? "1px solid var(--border)" : "none" }}>
-                <div>
-                  <span style={{ fontWeight: 700, fontSize: 13 }}>🥋 {t.coach.name}</span>
-                  {t.multi && <span style={{ fontSize: 11, color: "var(--accent2)", marginRight: 6 }}>— {t.team.name}</span>}
-                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>{t.playerCount} لاعب</div>
+              <div key={i} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderTop:i===0?"none":"1px solid var(--border)"}}>
+                <div style={{width:40,height:40,borderRadius:14,background:"linear-gradient(135deg,var(--accent2),#1a5aa0)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>🥋</div>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontWeight:800,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.coach.name}</div>
+                  <div style={{fontSize:11,color:"var(--muted)",marginTop:1}}>{t.playerCount} لاعب{t.multi?` · ${t.team.name}`:""}</div>
                 </div>
-                <div style={{ textAlign: "center" }}>
-                  <div style={{ fontWeight: 800, color: "var(--accent)", fontSize: 13 }}>⏰ {start}:00</div>
-                  <div style={{ fontSize: 10, color: "var(--muted)" }}>لـ {end}:00</div>
+                <div style={{textAlign:"center",flexShrink:0}}>
+                  <div style={{fontWeight:900,fontSize:14,color:"var(--accent)"}}>{String(start).padStart(2,"0")}:00</div>
+                  <div style={{fontSize:10,color:"var(--muted)"}}>لـ {String(endH).padStart(2,"0")}:00</div>
                 </div>
               </div>
             );
-          })
-        }
+          })}
       </div>
 
-      {/* ─── سداد هذا الشهر ─── */}
-      <div className="card" style={{ marginBottom: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <div style={{ fontWeight: 800, fontSize: 13, color: "var(--accent2)" }}>💰 سداد {MONTHS_AR[now.getMonth()]}</div>
-          <span style={{ fontWeight: 900, fontSize: 20, color: payRate>=80?"var(--accent)":payRate>=50?"var(--yellow)":"var(--red)" }}>{payRate}%</span>
-        </div>
-        <div style={{ height: 12, background: "var(--surface2)", borderRadius: 6, overflow: "hidden", marginBottom: 10 }}>
-          <div style={{ height: "100%", width: `${payRate}%`, background: payRate>=80?"linear-gradient(90deg,#00d4aa,var(--accent))":payRate>=50?"linear-gradient(90deg,var(--yellow),#e07a30)":"linear-gradient(90deg,var(--red),#c03030)", borderRadius: 6, transition: "width 0.8s cubic-bezier(0.22,1,0.36,1)" }} />
-        </div>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-          <span style={{ color: "#00d4aa", fontWeight: 700 }}>✅ {paidThisMonth} سددوا</span>
-          <span style={{ color: "var(--muted)", fontWeight: 600 }}>{players.length} إجمالي</span>
-          <span style={{ color: "var(--red)", fontWeight: 700 }}>❌ {unpaidThisMonth} لم يسددوا</span>
-        </div>
-      </div>
-
-      {/* ─── Charts (Mobile Responsive) ─── */}
-      <div className="dash-charts-grid" style={{ marginBottom: 12 }}>
-        {/* حضور آخر 6 شهور */}
-        <div className="card" style={{ marginBottom: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10, color: "var(--accent)", display: "flex", justifyContent: "space-between" }}>
-            <span>📋 حضور آخر 6 شهور</span>
-            <span style={{ color: "var(--muted)", fontWeight: 500 }}>{monthlyAttData[5]?.rate}% الشهر</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 80 }}>
-            {monthlyAttData.map((m,i) => (
-              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                <div style={{ fontSize: 9, fontWeight: 700, color: "var(--accent)" }}>{m.rate}%</div>
-                <div style={{ width: "100%", flex: 1, display: "flex", alignItems: "flex-end" }}>
-                  <div style={{ width: "100%", height: `${Math.max(m.rate, 3)}%`, background: i===5 ? "linear-gradient(to top,var(--accent),rgba(201,168,76,0.4))" : "linear-gradient(to top,var(--accent2),rgba(30,111,191,0.3))", borderRadius: "4px 4px 0 0", transition: "height 0.6s ease", opacity: 0.6 + i * 0.07 }} />
-                </div>
-                <div style={{ fontSize: 9, color: "var(--muted)", whiteSpace: "nowrap" }}>{m.label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-        {/* سداد آخر 6 شهور */}
-        <div className="card" style={{ marginBottom: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10, color: "var(--yellow)", display: "flex", justifyContent: "space-between" }}>
-            <span>💰 سداد آخر 6 شهور</span>
-            <span style={{ color: "var(--muted)", fontWeight: 500 }}>{monthlyPayData[5]?.rate}% الشهر</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 80 }}>
-            {monthlyPayData.map((m,i) => (
-              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                <div style={{ fontSize: 9, fontWeight: 700, color: "var(--yellow)" }}>{m.rate}%</div>
-                <div style={{ width: "100%", flex: 1, display: "flex", alignItems: "flex-end" }}>
-                  <div style={{ width: "100%", height: `${Math.max(m.rate, 3)}%`, background: i===5 ? "linear-gradient(to top,var(--yellow),rgba(201,168,76,0.4))" : "linear-gradient(to top,#a07830,rgba(160,120,48,0.3))", borderRadius: "4px 4px 0 0", transition: "height 0.6s ease", opacity: 0.6 + i * 0.07 }} />
-                </div>
-                <div style={{ fontSize: 9, color: "var(--muted)", whiteSpace: "nowrap" }}>{m.label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* ─── حضور المدربين اليوم ─── */}
-      {coachAttToday.length > 0 && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8, color: "var(--accent2)" }}>👔 حضور المدربين اليوم</div>
-          {coachAttToday.map(({coach, status}) => (
-            <div key={coach.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "5px 0", borderBottom: "1px solid var(--border)" }}>
-              <span style={{ fontWeight: 700, fontSize: 13 }}>🥋 {coach.name}</span>
-              <span className={`badge ${status==="present"?"badge-green":status==="absent"?"badge-red":status==="late"?"badge-yellow":"badge-blue"}`} style={{ fontSize: 10 }}>
-                {status==="present"?"✅ حاضر":status==="absent"?"❌ غائب":status==="late"?"⏰ متأخر":"— غير مسجّل"}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ─── أفضل 3 لاعبين ─── */}
-      {top3.length > 0 && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8, color: "var(--yellow)" }}>🏆 أفضل 3 لاعبين حضوراً</div>
-          {top3.map((p,i) => {
-            const coach = coaches.find(c=>c.id===p.coachId);
-            const medals = ["🥇","🥈","🥉"]; const colors = ["#FFD700","#C0C0C0","#CD7F32"];
-            return (
-              <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: i<2?"1px solid var(--border)":"none" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ fontSize: 20 }}>{medals[i]}</span>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                    <div style={{ fontSize: 11, color: "var(--muted)" }}>{coach?.name}</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+        {[{title:"📋 الحضور",data:last6Months.map(m=>({label:m.label,val:m.attRate})),color:"var(--accent)",glow:"rgba(201,168,76,0.4)"},{title:"💰 السداد",data:last6Months.map(m=>({label:m.label,val:m.payRateM})),color:"#00d4aa",glow:"rgba(0,212,170,0.4)"}].map(({title,data,color,glow})=>{
+          const maxVal=Math.max(...data.map(d=>d.val),1);
+          return (
+            <div key={title} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"14px"}}>
+              <div style={{fontSize:11,fontWeight:700,marginBottom:8,color}}>{title}</div>
+              <div style={{display:"flex",alignItems:"flex-end",gap:3,height:55}}>
+                {data.map((m,i)=>(
+                  <div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:2,height:"100%",justifyContent:"flex-end"}}>
+                    <div style={{width:"100%",height:`${Math.max((m.val/maxVal)*100,4)}%`,background:i===data.length-1?color:`${color}44`,borderRadius:"3px 3px 0 0",transition:"height 0.8s cubic-bezier(0.34,1.56,0.64,1)",boxShadow:i===data.length-1?`0 0 6px ${glow}`:"none"}}/>
+                    <div style={{fontSize:7,color:"var(--muted)",whiteSpace:"nowrap"}}>{m.label}</div>
                   </div>
+                ))}
+              </div>
+              <div style={{fontSize:12,color,fontWeight:800,marginTop:6,textAlign:"center"}}>{data[data.length-1]?.val}%</div>
+            </div>
+          );
+        })}
+      </div>
+
+      {coachAttToday.length > 0 && (
+        <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"14px 16px",marginBottom:12}}>
+          <div style={{fontWeight:800,fontSize:13,marginBottom:10,display:"flex",alignItems:"center",gap:8}}>
+            <span>👔</span><span>حضور المدربين اليوم</span>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:6}}>
+            {coachAttToday.map(({coach,status})=>(
+              <div key={coach.id} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 12px",background:"var(--surface2)",borderRadius:12,border:`1px solid ${status==="present"?"rgba(0,212,170,0.3)":status==="absent"?"rgba(255,69,96,0.3)":status==="late"?"rgba(255,195,0,0.3)":"var(--border)"}`}}>
+                <div style={{width:34,height:34,borderRadius:10,background:"linear-gradient(135deg,#1a3c6e,#0f2040)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:15,flexShrink:0}}>🥋</div>
+                <span style={{fontWeight:700,fontSize:13,flex:1}}>{coach.name}</span>
+                <span style={{fontSize:12,fontWeight:800,color:status==="present"?"var(--accent)":status==="absent"?"var(--red)":status==="late"?"var(--yellow)":"var(--muted2)"}}>
+                  {status==="present"?"✅ حاضر":status==="absent"?"❌ غائب":status==="late"?"⏰ متأخر":"— لم يسجّل"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {top3.length > 0 && (
+        <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"14px 16px",marginBottom:12}}>
+          <div style={{fontWeight:800,fontSize:13,marginBottom:12,display:"flex",alignItems:"center",gap:8}}>
+            <span>🏆</span><span>أفضل لاعبين حضوراً</span>
+          </div>
+          {top3.map((p,i)=>{
+            const coach=coaches.find(c=>c.id===p.coachId);
+            const medals=["🥇","🥈","🥉"]; const colors=["#FFD700","#C0C0C0","#CD7F32"];
+            const bgColors=["rgba(255,215,0,0.08)","rgba(192,192,192,0.06)","rgba(205,127,50,0.06)"];
+            return (
+              <div key={p.id} onClick={()=>setProfilePlayer(p)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 12px",borderRadius:14,background:bgColors[i],marginBottom:i<2?6:0,border:`1px solid ${colors[i]}33`,cursor:"pointer"}}>
+                <span style={{fontSize:24,flexShrink:0}}>{medals[i]}</span>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontWeight:800,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+                  <div style={{fontSize:11,color:"var(--muted)",marginTop:1}}>🥋 {coach?.name||"—"}</div>
                 </div>
-                <div style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: 18, fontWeight: 900, color: colors[i] }}>{p.presCount}</div>
-                  <div style={{ fontSize: 10, color: "var(--muted)" }}>يوم حضور</div>
+                <div style={{textAlign:"center",flexShrink:0}}>
+                  <div style={{fontSize:20,fontWeight:900,color:colors[i],lineHeight:1}}>{p.rate}%</div>
+                  <div style={{fontSize:9,color:"var(--muted)"}}>حضور</div>
                 </div>
               </div>
             );
@@ -1962,55 +2805,264 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
         </div>
       )}
 
-      {/* ─── أعياد ميلاد اليوم ─── */}
-      {birthdays.length > 0 && (
-        <div className="card" style={{ marginBottom: 12, borderColor: "var(--yellow)", background: "rgba(255,195,0,0.05)", textAlign: "center" }}>
-          <div style={{ fontSize: 28, marginBottom: 6 }}>🎂</div>
-          <div style={{ fontWeight: 800, color: "var(--yellow)", marginBottom: 8 }}>أعياد ميلاد النهارده!</div>
-          {birthdays.map(p => {
-            const age = now.getFullYear() - new Date(playerDetails[p.id]?.birthdate).getFullYear();
-            return <div key={p.id} style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>🎉 {p.name} — {age} سنة</div>;
-          })}
-          <button onClick={() => {
-            const msg = birthdays.map(p => { const age = now.getFullYear()-new Date(playerDetails[p.id]?.birthdate).getFullYear(); return `🎂 عيد ميلاد سعيد ${p.name}! كل سنة وانت بخير 🎉 (${age} سنة)`; }).join("\n");
-            shareWhatsApp(msg);
-          }} className="btn btn-yellow btn-sm" style={{ marginTop: 8, color: "#000" }}>📤 بعت تهنئة واتساب</button>
-        </div>
-      )}
-
-      {/* ─── فعاليات قادمة ─── */}
       {upcomingEvents.length > 0 && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8 }}>🏆 الفعاليات القادمة</div>
-          {upcomingEvents.map(e => (
-            <div key={e.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 13 }}>{e.type==="tournament"?"🏆":e.type==="exam"?"🎓":"🎯"} {e.name}</div>
-                <div style={{ fontSize: 11, color: "var(--muted)" }}>{formatDate(e.date)}{e.location?` · 📍 ${e.location}`:""}</div>
+        <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"14px 16px",marginBottom:12}}>
+          <div style={{fontWeight:800,fontSize:13,marginBottom:10,display:"flex",alignItems:"center",gap:8}}>
+            <span>🏆</span><span>فعاليات قادمة</span>
+            {daysToNextEvent!==null&&<span style={{marginRight:"auto",fontSize:11,background:"rgba(30,111,191,0.15)",color:"var(--accent2)",padding:"2px 10px",borderRadius:20,fontWeight:700}}>بعد {daysToNextEvent} يوم</span>}
+          </div>
+          {upcomingEvents.map((e,i)=>(
+            <div key={e.id} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderTop:i>0?"1px solid var(--border)":"none"}}>
+              <div style={{width:38,height:38,borderRadius:12,background:"linear-gradient(135deg,#1e3a5f,#0f2040)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,flexShrink:0}}>
+                {e.type==="tournament"?"🏆":e.type==="exam"?"🎓":"🎯"}
               </div>
-              <span className="badge badge-blue">{(e.registrations||[]).length} مسجل</span>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontWeight:700,fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{e.name}</div>
+                <div style={{fontSize:11,color:"var(--muted)",marginTop:1}}>{formatDate(e.date)}{e.location?` · 📍 ${e.location}`:""}</div>
+              </div>
+              <span style={{fontSize:11,background:"rgba(30,111,191,0.15)",color:"var(--accent2)",padding:"3px 10px",borderRadius:20,fontWeight:700,flexShrink:0}}>{(e.registrations||[]).length} مسجل</span>
             </div>
           ))}
         </div>
       )}
 
-      {/* ─── اشتراكات منتهية ─── */}
-      {expiredPlayers.length > 0 && (
-        <div className="card" style={{ borderColor: "var(--red)", background: "rgba(255,69,96,0.05)" }}>
-          <div style={{ fontWeight: 800, fontSize: 13, color: "var(--red)", marginBottom: 8 }}>⚠️ اشتراكات منتهية ({expiredPlayers.length})</div>
-          {expiredPlayers.slice(0,5).map(p => (
-            <div key={p.id} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", fontSize: 13, borderBottom: "1px solid var(--border)" }}>
-              <span style={{ fontWeight: 700 }}>{p.name}</span>
-              <span style={{ color: "var(--muted)" }}>{coaches.find(c=>c.id===p.coachId)?.name||"---"}</span>
+      {/* ══ تنبيه غياب المدربين المتكرر ══ */}
+      {(() => {
+        const now3 = new Date();
+        const last2days = [0,1].map(i=>{const d=new Date(now3);d.setDate(d.getDate()-i);return d.toISOString().split("T")[0];});
+        const repeatedAbsent = activeCoaches.filter(c=>last2days.every(d=>coachAttendance?.[d]?.[c.id]==="absent"));
+        if (!repeatedAbsent.length) return null;
+        return (
+          <div style={{background:"linear-gradient(135deg,rgba(255,69,96,0.12),rgba(255,69,96,0.05))",border:"1px solid rgba(255,69,96,0.4)",borderRadius:20,padding:"14px 16px",marginBottom:12}}>
+            <div style={{fontWeight:800,fontSize:13,color:"var(--red)",marginBottom:8,display:"flex",alignItems:"center",gap:8}}>
+              <span>🚨</span><span>غياب متكرر</span>
+            </div>
+            {repeatedAbsent.map(c=>(
+              <div key={c.id} style={{fontSize:13,fontWeight:700,padding:"6px 0",borderBottom:"1px solid rgba(255,69,96,0.15)",display:"flex",justifyContent:"space-between"}}>
+                <span>🥋 {c.name}</span>
+                <span style={{fontSize:11,color:"var(--red)"}}>غائب يومين متتاليين</span>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
+      {/* ══ تنبيه غياب المدربين المتكرر ══ */}
+      {(() => {
+        const nowAlert = new Date();
+        const last2days = [0,1].map(i=>{const d=new Date(nowAlert);d.setDate(d.getDate()-i);return d.toISOString().split("T")[0];});
+        const repeatedAbsent = activeCoaches.filter(c=>last2days.every(d=>coachAttendance?.[d]?.[c.id]==="absent"));
+        if (!repeatedAbsent.length) return null;
+        return (
+          <div style={{background:"linear-gradient(135deg,rgba(255,69,96,0.12),rgba(255,69,96,0.05))",border:"1px solid rgba(255,69,96,0.4)",borderRadius:20,padding:"14px 16px",marginBottom:12}}>
+            <div style={{fontWeight:800,fontSize:13,color:"var(--red)",marginBottom:8,display:"flex",alignItems:"center",gap:8}}>
+              <span>🚨</span><span>غياب متكرر</span>
+            </div>
+            {repeatedAbsent.map(c=>(
+              <div key={c.id} style={{fontSize:13,fontWeight:700,padding:"6px 0",borderBottom:"1px solid rgba(255,69,96,0.15)",display:"flex",justifyContent:"space-between"}}>
+                <span>🥋 {c.name}</span>
+                <span style={{fontSize:11,color:"var(--red)"}}>غائب يومين متتاليين</span>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
+      {urgentRenewals.length > 0 && (
+        <div style={{background:"linear-gradient(135deg,rgba(255,69,96,0.08),rgba(255,69,96,0.03))",border:"1px solid rgba(255,69,96,0.3)",borderRadius:20,padding:"14px 16px"}}>
+          <div style={{fontWeight:800,fontSize:13,color:"var(--red)",marginBottom:10,display:"flex",alignItems:"center",gap:8}}>
+            <span>⚠️</span><span>اشتراكات تحتاج تجديد</span>
+            <span style={{marginRight:"auto",fontSize:11,background:"rgba(255,69,96,0.15)",color:"var(--red)",padding:"2px 8px",borderRadius:20}}>{expiredPlayers.length}</span>
+          </div>
+          {urgentRenewals.map((p,i)=>(
+            <div key={p.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"7px 0",borderTop:i>0?"1px solid rgba(255,69,96,0.15)":"none"}}>
+              <div>
+                <div style={{fontWeight:700,fontSize:13}}>{p.name}</div>
+                <div style={{fontSize:11,color:"var(--muted)"}}>{coaches.find(c=>c.id===p.coachId)?.name||"—"}</div>
+              </div>
+              <span style={{fontSize:11,color:"var(--red)",fontWeight:700}}>{payments[p.id]?.date?`منذ ${formatDate(payments[p.id].date)}`:"لم يسدد"}</span>
             </div>
           ))}
-          {expiredPlayers.length > 5 && <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6 }}>و {expiredPlayers.length-5} آخرين...</div>}
+          {expiredPlayers.length>4&&<div style={{fontSize:12,color:"var(--muted)",textAlign:"center",marginTop:8}}>و {expiredPlayers.length-4} آخرين...</div>}
         </div>
       )}
     </div>
   );
 }
 
+
+
+
+// ─────────── PieChart (لتوزيع الأحزمة والاشتراكات) ───────────
+function PieChart({ data, size = 140 }) {
+  const total = data.reduce((s,d) => s + d.value, 0) || 1;
+  let cumulative = 0;
+  const r = size/2 - 6;
+  const cx = size/2, cy = size/2;
+  const slices = data.map(d => {
+    const startAngle = (cumulative / total) * 2 * Math.PI - Math.PI/2;
+    cumulative += d.value;
+    const endAngle = (cumulative / total) * 2 * Math.PI - Math.PI/2;
+    const x1 = cx + r*Math.cos(startAngle), y1 = cy + r*Math.sin(startAngle);
+    const x2 = cx + r*Math.cos(endAngle), y2 = cy + r*Math.sin(endAngle);
+    const largeArc = (endAngle-startAngle) > Math.PI ? 1 : 0;
+    const path = d.value === total
+      ? `M ${cx} ${cy-r} A ${r} ${r} 0 1 1 ${cx-0.01} ${cy-r} Z`
+      : `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+    return { path, color: d.color, label: d.label, value: d.value, pct: Math.round((d.value/total)*100) };
+  });
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        {slices.map((s,i) => <path key={i} d={s.path} fill={s.color} stroke="var(--surface)" strokeWidth="2" />)}
+        <circle cx={cx} cy={cy} r={r*0.55} fill="var(--surface)" />
+        <text x={cx} y={cy-4} textAnchor="middle" fontSize="20" fontWeight="900" fill="var(--text)" fontFamily="Tajawal">{total}</text>
+        <text x={cx} y={cy+14} textAnchor="middle" fontSize="9" fill="var(--muted)" fontFamily="Tajawal">إجمالي</text>
+      </svg>
+      <div style={{display:"flex",flexDirection:"column",gap:6,flex:1,minWidth:120}}>
+        {slices.map((s,i) => (
+          <div key={i} style={{display:"flex",alignItems:"center",gap:8}}>
+            <div style={{width:10,height:10,borderRadius:3,background:s.color,flexShrink:0}}/>
+            <span style={{fontSize:12,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{s.label}</span>
+            <span style={{fontSize:12,fontWeight:800,color:s.color}}>{s.pct}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─────────── AdminAnalytics (إحصائيات وتحليلات شاملة) ───────────
+function AdminAnalytics({ coaches, players, attendance, payments, playerDetails, events, coachAttendance }) {
+  const now = new Date();
+  const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+  const activeCoaches = coaches.filter(c=>!c.isAdmin && c.role!=="supervisor");
+
+  // ── توزيع الأحزمة ──
+  const beltColors = {"أبيض":"#e5e5e5","أصفر":"#f5d020","برتقالي":"#ff8c00","أخضر":"#22c55e","أزرق":"#3b82f6","بني":"#8b4513","أسود":"#1a1a1a"};
+  const beltCounts = {};
+  players.forEach(p => { const b = playerDetails[p.id]?.belt || "أبيض"; beltCounts[b] = (beltCounts[b]||0)+1; });
+  const beltData = Object.entries(beltCounts).map(([label,value]) => ({label,value,color:beltColors[label]||"var(--accent2)"}));
+
+  // ── توزيع أنواع الاشتراك ──
+  const subCounts = {};
+  players.forEach(p => { const s = playerDetails[p.id]?.subType || "غير محدد"; subCounts[s] = (subCounts[s]||0)+1; });
+  const subColors = ["#3b82f6","#f5d020","#22c55e","#ff8c00","#c084fc","#ef4444","#06b6d4","#8b4513","#ec4899","#84cc16"];
+  const subData = Object.entries(subCounts).map(([label,value],i) => ({label,value,color:subColors[i%subColors.length]}));
+
+  // ── مقارنة المدربين: عدد لاعبين ──
+  const coachPlayerCounts = activeCoaches.map(c => ({ label:c.name, value: players.filter(p=>String(p.coachId)===String(c.id)).length, color:"var(--accent2)" }));
+
+  // ── مقارنة المدربين: نسبة حضور اللاعبين ──
+  const coachAttRates = activeCoaches.map(c => {
+    const cp = players.filter(p=>String(p.coachId)===String(c.id));
+    const keys = Object.keys(attendance).filter(k=>{const pk=parseAttKey(k);return pk&&String(pk.coachId)===String(c.id);});
+    const total = cp.length * keys.length;
+    const pres = keys.reduce((s,k)=>s+cp.filter(p=>attendance[k]?.[p.id]==="present").length,0);
+    return { label:c.name, value: total?Math.round((pres/total)*100):0, color:"var(--accent)" };
+  });
+
+  // ── اتجاه الإيرادات آخر 6 شهور ──
+  const revenueTrend = Array.from({length:6},(_,i) => {
+    const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
+    const mKey = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    const rev = players.reduce((s,p) => {
+      const pm = payments[p.id];
+      const h = (pm?.history||[]).find(h=>h.date?.startsWith(mKey));
+      if (!h && !(pm?.date?.startsWith(mKey))) return s;
+      const st = SUB_TYPES.find(t=>t.label===playerDetails[p.id]?.subType);
+      return s + (h?.amount || pm?.amount || st?.price || 0);
+    }, 0);
+    return { label: MONTHS_AR[d.getMonth()].slice(0,3), value: rev, color:"var(--yellow)" };
+  }).reverse();
+
+  // ── اتجاه عدد اللاعبين الجدد آخر 6 شهور ──
+  const newPlayersTrend = Array.from({length:6},(_,i) => {
+    const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
+    const mKey = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    const count = players.filter(p => playerDetails[p.id]?.joinDate?.startsWith(mKey)).length;
+    return { label: MONTHS_AR[d.getMonth()].slice(0,3), value: count, color:"var(--accent2)" };
+  }).reverse();
+
+  // ── أعمار اللاعبين ──
+  const ageGroups = {"تحت 7":0,"7-10":0,"11-14":0,"15-18":0,"فوق 18":0};
+  players.forEach(p => {
+    const age = calcAge(playerDetails[p.id]?.birthdate);
+    if (age === null) return;
+    if (age<7) ageGroups["تحت 7"]++; else if (age<=10) ageGroups["7-10"]++; else if (age<=14) ageGroups["11-14"]++; else if (age<=18) ageGroups["15-18"]++; else ageGroups["فوق 18"]++;
+  });
+  const ageData = Object.entries(ageGroups).filter(([,v])=>v>0).map(([label,value],i)=>({label,value,color:subColors[i%subColors.length]}));
+
+  // ── أعلى وأقل المدربين أداءً ──
+  const sortedByAtt = [...coachAttRates].sort((a,b)=>b.value-a.value);
+  const bestCoach = sortedByAtt[0];
+  const worstCoach = sortedByAtt[sortedByAtt.length-1];
+
+  return (
+    <div style={{paddingBottom:4}}>
+      {/* أعلى وأقل أداء */}
+      {activeCoaches.length>1 && bestCoach && worstCoach && bestCoach.label!==worstCoach.label && (
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+          <div style={{background:"linear-gradient(135deg,rgba(0,212,170,0.12),rgba(0,212,170,0.04))",border:"1px solid rgba(0,212,170,0.3)",borderRadius:18,padding:"14px"}}>
+            <div style={{fontSize:11,color:"var(--accent)",fontWeight:700,marginBottom:6}}>🏆 أفضل أداء</div>
+            <div style={{fontWeight:900,fontSize:14}}>{bestCoach.label}</div>
+            <div style={{fontSize:24,fontWeight:900,color:"var(--accent)",marginTop:4}}>{bestCoach.value}%</div>
+          </div>
+          <div style={{background:"linear-gradient(135deg,rgba(255,69,96,0.1),rgba(255,69,96,0.03))",border:"1px solid rgba(255,69,96,0.3)",borderRadius:18,padding:"14px"}}>
+            <div style={{fontSize:11,color:"var(--red)",fontWeight:700,marginBottom:6}}>⚠️ يحتاج متابعة</div>
+            <div style={{fontWeight:900,fontSize:14}}>{worstCoach.label}</div>
+            <div style={{fontSize:24,fontWeight:900,color:"var(--red)",marginTop:4}}>{worstCoach.value}%</div>
+          </div>
+        </div>
+      )}
+
+      {/* توزيع الأحزمة */}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"16px",marginBottom:12}}>
+        <div style={{fontWeight:800,fontSize:14,marginBottom:14,display:"flex",alignItems:"center",gap:8}}><span>🥋</span><span>توزيع الأحزمة</span></div>
+        {beltData.length>0 ? <PieChart data={beltData} /> : <div style={{textAlign:"center",color:"var(--muted2)",padding:20}}>لا بيانات</div>}
+      </div>
+
+      {/* توزيع أنواع الاشتراك */}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"16px",marginBottom:12}}>
+        <div style={{fontWeight:800,fontSize:14,marginBottom:14,display:"flex",alignItems:"center",gap:8}}><span>💳</span><span>توزيع أنواع الاشتراك</span></div>
+        {subData.length>0 ? <PieChart data={subData} /> : <div style={{textAlign:"center",color:"var(--muted2)",padding:20}}>لا بيانات</div>}
+      </div>
+
+      {/* الفئات العمرية */}
+      {ageData.length>0 && (
+        <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"16px",marginBottom:12}}>
+          <div style={{fontWeight:800,fontSize:14,marginBottom:14,display:"flex",alignItems:"center",gap:8}}><span>🎂</span><span>الفئات العمرية</span></div>
+          <PieChart data={ageData} />
+        </div>
+      )}
+
+      {/* مقارنة المدربين - عدد اللاعبين */}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"16px",marginBottom:12}}>
+        <div style={{fontWeight:800,fontSize:14,marginBottom:14,display:"flex",alignItems:"center",gap:8}}><span>👥</span><span>عدد اللاعبين لكل مدرب</span></div>
+        <BarChart data={coachPlayerCounts} height={140} />
+      </div>
+
+      {/* مقارنة المدربين - نسبة الحضور */}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"16px",marginBottom:12}}>
+        <div style={{fontWeight:800,fontSize:14,marginBottom:14,display:"flex",alignItems:"center",gap:8}}><span>📋</span><span>نسبة حضور اللاعبين لكل مدرب</span></div>
+        <BarChart data={coachAttRates} height={140} />
+      </div>
+
+      {/* اتجاه الإيرادات */}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"16px",marginBottom:12}}>
+        <div style={{fontWeight:800,fontSize:14,marginBottom:14,display:"flex",alignItems:"center",gap:8}}><span>💰</span><span>اتجاه الإيرادات (آخر 6 شهور)</span></div>
+        <BarChart data={revenueTrend} height={140} />
+        <div style={{fontSize:11,color:"var(--muted)",marginTop:8,textAlign:"center"}}>بالجنيه المصري</div>
+      </div>
+
+      {/* اتجاه اللاعبين الجدد */}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"16px"}}>
+        <div style={{fontWeight:800,fontSize:14,marginBottom:14,display:"flex",alignItems:"center",gap:8}}><span>📈</span><span>اللاعبين الجدد (آخر 6 شهور)</span></div>
+        <BarChart data={newPlayersTrend} height={140} />
+      </div>
+    </div>
+  );
+}
 
 // ─────────── Admin Reports ───────────
 function AdminReports({ coaches, players, attendance, payments, playerDetails }) {
@@ -2036,7 +3088,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
         "سداد القيد": pd.regFeePaid ? "مسدد" : "لم يسدد",
         "قيد الاختبار": pd.examRegistered ? "نعم" : "لا",
         "اسم الفعالية": pd.eventName || "---",
-        "تاريخ الميلاد": pd.birthdate ? (() => { const p = typeof pd.birthdate === "string" ? pd.birthdate.split("-") : []; return p.length===3 ? `${p[2]}/${p[1]}/${p[0]}` : String(pd.birthdate || "---"); })() : "---",
+        "تاريخ الميلاد": (() => { const nd = normalizeDateValue(pd.birthdate); return nd ? formatDate(nd) : "---"; })(),
         "الوزن": pd.weight || "---",
         "الطول": pd.height || "---",
         "التقييم": pd.rating ? `${pd.rating}/5` : "---",
@@ -2175,62 +3227,120 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
         </div>
       </div>
 
+      {/* ─── Bottom Nav Supervisor (Mobile) ─── */}
+      <div className="bottom-nav">
+        <div className="bottom-nav-inner">
+          {[
+            {key:"overview", icon:"📊", label:"عامة"},
+            {key:"players",  icon:"👥", label:"لاعبين"},
+            {key:"coachAtt", icon:"👔", label:"حضور"},
+            {key:"alerts",   icon:"⚠️", label:"تنبيهات"},
+            {key:"supMore",  icon:"⋯",  label:"المزيد"},
+          ].map(n => (
+            <button key={n.key} className={`bnav-item ${tab===n.key||n.key==="supMore"&&["coaches","payments","attendance","events","weeklyReport","compare","coachNotes","messages","requests"].includes(tab)?"active":""}`}
+              onClick={()=>{if(n.key!=="supMore")setTab(n.key);}} style={{position:"relative"}}>
+              <span className="bnav-icon">{n.icon}</span>
+              <span>{n.label}</span>
+              {n.key==="supMore" && pendingReqs.length>0 && <span className="bnav-badge">{pendingReqs.length}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+
       <div className="tab-bar">
         {[["overview","📊 عامة"],["coaches","🥋 المدربون"],["players","👥 اللاعبون"],["payments","💰 السداد"],["attendance","📋 الحضور"],["coachAtt","👔 حضور المدربين"],["events","🏆 الفعاليات"],
-          ["weeklyReport","📊 أسبوعي"],["compare","📈 مقارنة"],["coachNotes","📝 ملاحظات"],["alerts","⚠️ تنبيهات"],["messages","💬 رسائل"],
+          ["weeklyReport","📊 أسبوعي"],["compare","📈 مقارنة"],["coachNotes","📝 ملاحظات"],["alerts","⚠️ تنبيهات"],["messages","💬 رسائل"],["supPDF","📄 تقرير PDF"],["sendNote","📨 ملاحظة للمدرب"],
           [pendingReqs.length > 0 ? "requests" : "requests", pendingReqs.length > 0 ? `📋 طلبات (${pendingReqs.length}) 🔴` : "📋 طلبات"]
         ].map(([k,l]) => <button key={k} onClick={() => setTab(k)} className={`tab-item ${tab===k?"active":""}`}>{l}</button>)}
       </div>
 
       {/* نظرة عامة */}
       {tab === "overview" && (
-        <div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 12 }}>
-            {[["👥",totalPlayers,"لاعب","var(--accent)"],["🥋",myCoaches.length,"مدرب","var(--accent2)"],["💰",`${payRate}%`,"نسبة السداد","var(--yellow)"],["📋",`${avgAtt}%`,"متوسط الحضور","var(--accent)"]].map(([icon,val,label,color]) => (
-              <div key={label} className="stat-card" style={{ "--accent-line": `linear-gradient(90deg,${color},transparent)` }}>
-                <div style={{ fontSize: 18 }}>{icon}</div>
-                <div className="stat-value" style={{ color, fontSize: 22 }}>{val}</div>
-                <div className="stat-label">{label}</div>
+        <div style={{paddingBottom:4}}>
+          {/* بطاقات الإحصائيات */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10,marginBottom:12}}>
+            <div style={{background:"linear-gradient(135deg,#0f2040,#1a3c6e)",borderRadius:20,padding:"14px",position:"relative",overflow:"hidden"}}>
+              <div style={{position:"absolute",top:-15,left:-15,width:70,height:70,background:"rgba(30,111,191,0.2)",borderRadius:"50%"}}/>
+              <div style={{position:"relative",zIndex:1}}>
+                <div style={{fontSize:24,marginBottom:4}}>👥</div>
+                <div style={{fontSize:32,fontWeight:900,color:"white",lineHeight:1}}>{totalPlayers}</div>
+                <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:3}}>لاعب</div>
               </div>
-            ))}
+            </div>
+            <div style={{background:"linear-gradient(135deg,#150030,#240050)",borderRadius:20,padding:"14px",position:"relative",overflow:"hidden"}}>
+              <div style={{position:"absolute",top:-15,right:-15,width:70,height:70,background:"rgba(147,51,234,0.15)",borderRadius:"50%"}}/>
+              <div style={{position:"relative",zIndex:1}}>
+                <div style={{fontSize:24,marginBottom:4}}>🥋</div>
+                <div style={{fontSize:32,fontWeight:900,color:"#c084fc",lineHeight:1}}>{myCoaches.length}</div>
+                <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:3}}>مدرب</div>
+              </div>
+            </div>
+            <div style={{background:"linear-gradient(135deg,#001a12,#00291c)",borderRadius:20,padding:"14px",position:"relative",overflow:"hidden"}}>
+              <div style={{position:"absolute",bottom:-15,left:-15,width:70,height:70,background:"rgba(0,212,170,0.1)",borderRadius:"50%"}}/>
+              <div style={{position:"relative",zIndex:1}}>
+                <div style={{fontSize:24,marginBottom:4}}>📋</div>
+                <div style={{fontSize:32,fontWeight:900,color:"var(--accent)",lineHeight:1}}>{avgAtt}%</div>
+                <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:3}}>متوسط الحضور</div>
+              </div>
+            </div>
+            <div style={{background:"linear-gradient(135deg,#1a1400,#2d2400)",borderRadius:20,padding:"14px",position:"relative",overflow:"hidden"}}>
+              <div style={{position:"absolute",bottom:-15,right:-15,width:70,height:70,background:"rgba(201,168,76,0.15)",borderRadius:"50%"}}/>
+              <div style={{position:"relative",zIndex:1}}>
+                <div style={{fontSize:24,marginBottom:4}}>💰</div>
+                <div style={{fontSize:32,fontWeight:900,color:"var(--yellow)",lineHeight:1}}>{payRate}%</div>
+                <div style={{fontSize:11,color:"rgba(255,255,255,0.6)",marginTop:3}}>نسبة السداد</div>
+              </div>
+            </div>
           </div>
-          {myCoaches.map(c => {
+
+          {/* بطاقة كل مدرب */}
+          {myCoaches.length === 0 ? (
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:32,textAlign:"center",color:"var(--muted2)"}}>
+              <div style={{fontSize:40,marginBottom:8}}>👔</div>
+              <div>لم يتم تعيين مدربين تحت إشرافك بعد</div>
+            </div>
+          ) : myCoaches.map(c => {
             const cp = myPlayers.filter(p=>p.coachId===c.id);
             const cpaid = cp.filter(p=>getPaidThisMonth(p.id)).length;
             const catt  = cp.length ? Math.round(cp.reduce((s,p)=>s+getAttRate(p.id,c.id),0)/cp.length) : 0;
+            const cpayR = cp.length ? Math.round((cpaid/cp.length)*100) : 0;
             const todayIdx = now.getDay();
-            const hasToday = getCoachTeams(c).some(tm => trainingSettings?.[getScheduleKey(c.id,tm.id)]?.days?.includes(todayIdx));
+            const hasToday = getCoachTeams(c).some(tm=>trainingSettings?.[getScheduleKey(c.id,tm.id)]?.days?.includes(todayIdx));
+            const coachStatus = coachAttendance?.[getToday()]?.[c.id] || null;
+            const attColor = catt>=70?"var(--accent)":catt>=40?"var(--yellow)":"var(--red)";
+            const payColor = cpayR>=70?"var(--accent)":cpayR>=40?"var(--yellow)":"var(--red)";
             return (
-              <div key={c.id} className="card" style={{ marginBottom: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <CoachAvatar coach={c} size={32} />
-                    <div style={{ fontWeight: 800, fontSize: 14 }}>🥋 {c.name}</div>
-                  </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {hasToday && <span className="badge badge-green">⏰ تدريب اليوم</span>}
-                    <span className="badge badge-blue">{cp.length} لاعب</span>
+              <div key={c.id} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:20,padding:"14px 16px",marginBottom:10}}>
+                {/* Header */}
+                <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:12}}>
+                  <div style={{width:46,height:46,borderRadius:16,background:"linear-gradient(135deg,#1a3c6e,#0f2040)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,flexShrink:0}}>🥋</div>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontWeight:900,fontSize:15,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{c.name}</div>
+                    <div style={{display:"flex",gap:6,marginTop:4,flexWrap:"wrap"}}>
+                      <span style={{fontSize:10,background:"rgba(30,111,191,0.15)",color:"var(--accent2)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>{cp.length} لاعب</span>
+                      {hasToday && <span style={{fontSize:10,background:"rgba(0,212,170,0.15)",color:"var(--accent)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>⏰ تدريب اليوم</span>}
+                      {coachStatus && <span style={{fontSize:10,background:coachStatus==="present"?"rgba(0,212,170,0.15)":coachStatus==="absent"?"rgba(255,69,96,0.15)":"rgba(255,195,0,0.15)",color:coachStatus==="present"?"var(--accent)":coachStatus==="absent"?"var(--red)":"var(--yellow)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>{coachStatus==="present"?"✅ حاضر":coachStatus==="absent"?"❌ غائب":"⏰ متأخر"}</span>}
+                    </div>
                   </div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                  <div style={{ textAlign: "center", background: "var(--surface2)", borderRadius: 8, padding: "8px 4px" }}>
-                    <div style={{ fontSize: 20, fontWeight: 900, color: catt>=70?"var(--accent)":catt>=40?"var(--yellow)":"var(--red)" }}>{catt}%</div>
-                    <div style={{ fontSize: 10, color: "var(--muted)" }}>حضور</div>
-                  </div>
-                  <div style={{ textAlign: "center", background: "var(--surface2)", borderRadius: 8, padding: "8px 4px" }}>
-                    <div style={{ fontSize: 20, fontWeight: 900, color: "var(--yellow)" }}>{cp.length ? Math.round((cpaid/cp.length)*100) : 0}%</div>
-                    <div style={{ fontSize: 10, color: "var(--muted)" }}>سداد</div>
-                  </div>
+                {/* Stats bars */}
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+                  {[{label:"حضور اللاعبين",val:catt,color:attColor},{label:"السداد",val:cpayR,color:payColor}].map(({label,val,color})=>(
+                    <div key={label} style={{background:"var(--surface2)",borderRadius:12,padding:"10px 12px"}}>
+                      <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                        <span style={{fontSize:11,color:"var(--muted)"}}>{label}</span>
+                        <span style={{fontSize:14,fontWeight:900,color}}>{val}%</span>
+                      </div>
+                      <div style={{height:5,background:"rgba(255,255,255,0.08)",borderRadius:3,overflow:"hidden"}}>
+                        <div style={{height:"100%",width:`${val}%`,background:color,borderRadius:3,transition:"width 0.8s ease"}}/>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             );
           })}
-          {myCoaches.length === 0 && (
-            <div className="card" style={{ textAlign: "center", color: "var(--muted2)", padding: 32 }}>
-              <div style={{ fontSize: 32, marginBottom: 8 }}>👔</div>
-              <div>لم يتم تعيين مدربين تحت إشرافك بعد</div>
-            </div>
-          )}
         </div>
       )}
 
@@ -2615,6 +3725,171 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
       {tab === "messages" && (
         <InternalMessages user={supervisor} coaches={coaches} messages={messages} setMessages={setMessages} />
       )}
+
+      {tab === "supPDF" && (
+        <SupervisorPDFReport supervisor={supervisor} myCoaches={myCoaches} myPlayers={myPlayers} attendance={attendance} payments={payments} playerDetails={playerDetails} coachAttendance={coachAttendance} />
+      )}
+
+      {tab === "sendNote" && (
+        <SupervisorSendNote supervisor={supervisor} myCoaches={myCoaches} messages={messages} setMessages={setMessages} />
+      )}
+    </div>
+  );
+}
+
+
+// ─────────── SupervisorPDFReport (تقرير PDF للمشرف) ───────────
+function SupervisorPDFReport({ supervisor, myCoaches, myPlayers, attendance, payments, playerDetails, coachAttendance }) {
+  const now = new Date();
+  const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
+
+  const getAttRate = (coachId) => {
+    const cp = myPlayers.filter(p => String(p.coachId) === String(coachId));
+    const keys = Object.keys(attendance).filter(k => { const pk = parseAttKey(k); return pk && String(pk.coachId) === String(coachId); });
+    const total = cp.length * keys.length;
+    const present = keys.reduce((s,k) => s + cp.filter(p => attendance[k]?.[p.id]==="present").length, 0);
+    return total ? Math.round((present/total)*100) : 0;
+  };
+
+  const getPayRate = (coachId) => {
+    const cp = myPlayers.filter(p => String(p.coachId) === String(coachId));
+    if (!cp.length) return 0;
+    return Math.round(cp.filter(p => checkSubStatus(payments[p.id]?.date).valid).length / cp.length * 100);
+  };
+
+  const getCoachAtt = (coachId) => {
+    const days = Object.keys(coachAttendance||{}).filter(d=>d.startsWith(currentMonth.slice(0,7)));
+    const present = days.filter(d=>coachAttendance[d]?.[coachId]==="present").length;
+    const total = days.filter(d=>coachAttendance[d]?.[coachId]).length;
+    return { present, total, rate: total ? Math.round((present/total)*100) : 0 };
+  };
+
+  const printPDF = () => {
+    const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8">
+    <title>تقرير ${supervisor.name}</title>
+    <style>
+      body { font-family:'Segoe UI',sans-serif; padding:30px; direction:rtl; color:#111; }
+      h1 { font-size:22px; color:#1a3c6e; border-bottom:3px solid #c9a84c; padding-bottom:8px; margin-bottom:6px; }
+      .meta { color:#555; font-size:12px; margin-bottom:20px; }
+      h2 { font-size:15px; color:#1a3c6e; background:#f0f4ff; padding:7px 12px; border-radius:6px; margin:16px 0 10px; border-right:4px solid #c9a84c; }
+      table { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:16px; }
+      th { background:#1a3c6e; color:#fff; padding:8px; }
+      td { padding:7px 8px; border-bottom:1px solid #eee; }
+      tr:nth-child(even) td { background:#f8f9fa; }
+      .ok { background:#d4f7ec; color:#0a7c52; padding:2px 8px; border-radius:20px; font-size:11px; }
+      .err { background:#fde8e8; color:#b91c1c; padding:2px 8px; border-radius:20px; font-size:11px; }
+    </style></head><body>
+    <h1>📋 تقرير ${supervisor.name}</h1>
+    <div class="meta">${MONTHS_AR[now.getMonth()]} ${now.getFullYear()} — ${now.toLocaleDateString("ar-EG")}</div>
+    <h2>🥋 أداء المدربين</h2>
+    <table><thead><tr><th>المدرب</th><th>اللاعبين</th><th>حضور اللاعبين</th><th>السداد</th><th>حضور المدرب</th></tr></thead><tbody>
+    ${myCoaches.map(c => {
+      const ca = getCoachAtt(c.id);
+      const ar = getAttRate(c.id);
+      const pr = getPayRate(c.id);
+      const cp = myPlayers.filter(p=>String(p.coachId)===String(c.id));
+      return `<tr><td><b>${c.name}</b></td><td>${cp.length}</td><td><span class="${ar>=70?"ok":"err"}">${ar}%</span></td><td><span class="${pr>=70?"ok":"err"}">${pr}%</span></td><td><span class="${ca.rate>=70?"ok":"err"}">${ca.present}/${ca.total||"—"}</span></td></tr>`;
+    }).join("")}
+    </tbody></table>
+    <h2>👥 اللاعبين غير المسددين</h2>
+    <table><thead><tr><th>الاسم</th><th>المدرب</th><th>آخر سداد</th></tr></thead><tbody>
+    ${myPlayers.filter(p=>!checkSubStatus(payments[p.id]?.date).valid).map(p=>{
+      const c = myCoaches.find(cc=>cc.id===p.coachId);
+      return `<tr><td>${p.name}</td><td>${c?.name||"—"}</td><td>${payments[p.id]?.date||"لم يسدد أبداً"}</td></tr>`;
+    }).join("")}
+    </tbody></table>
+    </body></html>`;
+    const w = window.open("","_blank");
+    if (!w) { showToast("السماح بالنوافذ المنبثقة مطلوب","error"); return; }
+    w.document.write(html); w.document.close(); setTimeout(()=>w.print(),500);
+  };
+
+  return (
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+        <div className="section-title" style={{margin:0}}>📄 تقرير المشرف</div>
+        <button onClick={printPDF} className="btn btn-accent" style={{background:"linear-gradient(135deg,#c9a84c,#a07830)",color:"white",border:"none"}}>
+          🖨️ طباعة / PDF
+        </button>
+      </div>
+      {myCoaches.map(c => {
+        const ar = getAttRate(c.id); const pr = getPayRate(c.id); const ca = getCoachAtt(c.id);
+        const cp = myPlayers.filter(p=>String(p.coachId)===String(c.id));
+        return (
+          <div key={c.id} className="card" style={{marginBottom:10}}>
+            <div style={{fontWeight:800,fontSize:14,marginBottom:10}}>🥋 {c.name} <span className="badge badge-blue">{cp.length} لاعب</span></div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6}}>
+              {[{label:"حضور اللاعبين",val:`${ar}%`,color:ar>=70?"var(--accent)":"var(--red)"},{label:"السداد",val:`${pr}%`,color:pr>=70?"var(--accent)":"var(--red)"},{label:"حضور المدرب",val:`${ca.present}/${ca.total||"—"}`,color:ca.rate>=70?"var(--accent)":"var(--red)"}].map((s,i)=>(
+                <div key={i} style={{textAlign:"center",background:"var(--surface2)",borderRadius:10,padding:"8px 4px"}}>
+                  <div style={{fontSize:18,fontWeight:900,color:s.color}}>{s.val}</div>
+                  <div style={{fontSize:10,color:"var(--muted)"}}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─────────── SupervisorSendNote (إرسال ملاحظة للمدرب) ───────────
+function SupervisorSendNote({ supervisor, myCoaches, messages, setMessages }) {
+  const [selectedCoach, setSelectedCoach] = useState(myCoaches[0]?.id || "");
+  const [noteText, setNoteText] = useState("");
+
+  const sendNote = () => {
+    if (!noteText.trim() || !selectedCoach) { showToast("اختار مدرب واكتب الملاحظة","error"); return; }
+    const msg = {
+      id: Date.now(), from: String(supervisor.id), fromName: supervisor.supervisorTitle||"المشرف",
+      to: String(selectedCoach), toAdmin: false,
+      text: `📝 ملاحظة من المشرف: ${noteText.trim()}`,
+      time: new Date().toLocaleString("ar-EG"), read: false,
+      isNote: true,
+    };
+    setMessages([...messages, msg]);
+    setNoteText("");
+    showToast("✅ تم إرسال الملاحظة للمدرب","success");
+    sendLocalNotification("📝 ملاحظة من المشرف", `${supervisor.supervisorTitle||"المشرف"}: ${noteText.slice(0,60)}`);
+  };
+
+  // الملاحظات السابقة
+  const prevNotes = (messages||[]).filter(m => m.isNote && m.from===String(supervisor.id)).slice(-10).reverse();
+
+  return (
+    <div>
+      <div className="section-title">📨 إرسال ملاحظة للمدرب</div>
+      <div className="card" style={{marginBottom:12}}>
+        <label style={{fontSize:11,color:"var(--muted)",display:"block",marginBottom:6}}>اختار المدرب</label>
+        <select className="input-field" value={selectedCoach} onChange={e=>setSelectedCoach(e.target.value)}>
+          {myCoaches.map(c=><option key={c.id} value={c.id}>🥋 {c.name}</option>)}
+        </select>
+        <label style={{fontSize:11,color:"var(--muted)",display:"block",margin:"10px 0 6px"}}>الملاحظة</label>
+        <textarea className="input-field" style={{height:90,resize:"none",marginBottom:10}}
+          placeholder="اكتب ملاحظتك للمدرب..."
+          value={noteText} onChange={e=>setNoteText(e.target.value)} />
+        <button onClick={sendNote} className="btn btn-accent" style={{width:"100%",background:"linear-gradient(135deg,#c9a84c,#a07830)",color:"white",border:"none"}}>
+          📨 إرسال الملاحظة
+        </button>
+      </div>
+      {prevNotes.length > 0 && (
+        <div>
+          <div style={{fontWeight:700,fontSize:12,color:"var(--muted)",marginBottom:8}}>📋 الملاحظات السابقة</div>
+          {prevNotes.map(m=>{
+            const coach = myCoaches.find(c=>String(c.id)===String(m.to));
+            return (
+              <div key={m.id} className="card" style={{marginBottom:8,borderColor:"var(--accent2)"}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                  <span style={{fontWeight:700,fontSize:12}}>🥋 {coach?.name||"مدرب"}</span>
+                  <span style={{fontSize:10,color:"var(--muted)"}}>{m.time}</span>
+                </div>
+                <div style={{fontSize:13,color:"var(--text)"}}>{m.text.replace("📝 ملاحظة من المشرف: ","")}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -2951,20 +4226,46 @@ function AdminCoaches({ coaches, setCoaches, players, setPlayers, playerDetails 
 }
 
 // ─────────── Admin Players ───────────
-function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDetails, archivedPlayers, setArchivedPlayers }) {
+function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDetails, archivedPlayers, setArchivedPlayers, attendance, payments }) {
   const [search, setSearch] = useState("");
   const [confirm, setConfirm] = useState(null);
   const [editId, setEditId] = useState(null);
+  const [profilePlayer, setProfilePlayer] = useState(null);
   const [filterCoach, setFilterCoach] = useState("all");
   const [transferMode, setTransferMode] = useState(false);
   const [selectedPlayers, setSelectedPlayers] = useState([]);
   const [targetCoach, setTargetCoach] = useState("");
   const [copyMode, setCopyMode] = useState(false);
+  const [showAdvFilter, setShowAdvFilter] = useState(false);
+  const [filterBelt, setFilterBelt] = useState("all");
+  const [filterSub, setFilterSub] = useState("all"); // all | active | expired
+  const [filterAttMin, setFilterAttMin] = useState(0);
 
-  const filtered = players.filter(p => p.name.includes(search) && (filterCoach === "all" || String(p.coachId) === filterCoach));
+  const getPlayerAttRate = (p) => {
+    if (!attendance) return 100;
+    const keys = Object.keys(attendance).filter(k=>{const pk=parseAttKey(k);return pk&&String(pk.coachId)===String(p.coachId);});
+    const pres = keys.filter(k=>attendance[k]?.[p.id]==="present").length;
+    return keys.length ? Math.round((pres/keys.length)*100) : 100;
+  };
+
+  const filtered = players.filter(p => {
+    if (!p.name.includes(search)) return false;
+    if (filterCoach !== "all" && String(p.coachId) !== filterCoach) return false;
+    if (filterBelt !== "all" && (playerDetails[p.id]?.belt||"أبيض") !== filterBelt) return false;
+    if (filterSub !== "all") {
+      const valid = checkSubStatus(payments?.[p.id]?.date).valid;
+      if (filterSub === "active" && !valid) return false;
+      if (filterSub === "expired" && valid) return false;
+    }
+    if (filterAttMin > 0 && getPlayerAttRate(p) < filterAttMin) return false;
+    return true;
+  });
+
+  const advFilterActive = filterBelt!=="all" || filterSub!=="all" || filterAttMin>0;
 
   return (
     <div>
+      {profilePlayer && <PlayerProfileModal player={profilePlayer} playerDetails={playerDetails} attendance={attendance} payments={payments} coaches={coaches} onClose={()=>setProfilePlayer(null)} />}
       <ConfirmModal open={!!confirm} msg={confirm?.msg} onConfirm={() => { confirm?.fn(); setConfirm(null); }} onCancel={() => setConfirm(null)} />
 
       <AdminAddPlayerForm coaches={coaches} players={players} setPlayers={setPlayers} playerDetails={playerDetails} setPlayerDetails={setPlayerDetails} />
@@ -2977,6 +4278,34 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
           {coaches.filter(c => !c.isAdmin).map(c => <option key={c.id} value={String(c.id)}>{c.name} ({players.filter(p => String(p.coachId) === String(c.id)).length})</option>)}
         </select>
       </div>
+
+      {/* فلتر متقدم */}
+      <button onClick={()=>setShowAdvFilter(!showAdvFilter)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",width:"100%",background:advFilterActive?"rgba(0,153,255,0.1)":"var(--surface2)",border:`1px solid ${advFilterActive?"var(--accent2)":"var(--border)"}`,borderRadius:12,padding:"10px 14px",marginBottom:10,cursor:"pointer",fontFamily:"Tajawal,sans-serif"}}>
+        <span style={{fontSize:13,fontWeight:700,color:advFilterActive?"var(--accent2)":"var(--text)"}}>⚙️ فلتر متقدم {advFilterActive&&`(${filtered.length} نتيجة)`}</span>
+        <span style={{fontSize:12,color:"var(--muted)"}}>{showAdvFilter?"▲":"▼"}</span>
+      </button>
+      {showAdvFilter && (
+        <div className="card" style={{marginBottom:10}}>
+          <label style={{fontSize:11,color:"var(--muted)",display:"block",marginBottom:6}}>🥋 الحزام</label>
+          <select className="input-field" value={filterBelt} onChange={e=>setFilterBelt(e.target.value)}>
+            <option value="all">كل الأحزمة</option>
+            {BELTS.map(b=><option key={b.label} value={b.label}>{b.label}</option>)}
+          </select>
+          <label style={{fontSize:11,color:"var(--muted)",display:"block",margin:"10px 0 6px"}}>💰 حالة الاشتراك</label>
+          <select className="input-field" value={filterSub} onChange={e=>setFilterSub(e.target.value)}>
+            <option value="all">الكل</option>
+            <option value="active">✅ نشط</option>
+            <option value="expired">❌ منتهي</option>
+          </select>
+          <label style={{fontSize:11,color:"var(--muted)",display:"block",margin:"10px 0 6px"}}>📋 الحد الأدنى لنسبة الحضور: {filterAttMin}%</label>
+          <input type="range" min="0" max="100" step="10" value={filterAttMin} onChange={e=>setFilterAttMin(Number(e.target.value))} style={{width:"100%"}} />
+          {advFilterActive && (
+            <button onClick={()=>{setFilterBelt("all");setFilterSub("all");setFilterAttMin(0);}} className="btn btn-ghost btn-sm btn-full" style={{marginTop:10}}>
+              🔄 إعادة تعيين الفلتر
+            </button>
+          )}
+        </div>
+      )}
 
       {/* نقل ونسخ لاعبين */}
       <div className="card" style={{ marginBottom: 12, borderColor: (transferMode || copyMode) ? "var(--accent2)" : "var(--border)" }}>
@@ -3046,7 +4375,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
             const teamId = pd.teamId ?? teams[0]?.id;
             const teamName = teams.find(t => String(t.id) === String(teamId))?.name || "";
             const now = new Date();
-            const age = pd.birthdate ? now.getFullYear() - new Date(pd.birthdate).getFullYear() : "";
+            const age = calcAge(pd.birthdate) ?? "";
             return {
               "م": idx + 1,
               "الاسم": p.name,
@@ -3054,7 +4383,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               "الفرقة": teamName,
               "الحزام": pd.belt || "أبيض",
               "نوع الاشتراك": pd.subType || "ابيض حتي بني 2",
-              "تاريخ الميلاد": pd.birthdate || "",
+              "تاريخ الميلاد": normalizeDateValue(pd.birthdate) || "",
               "السن": age,
               "تاريخ الانضمام": pd.joinDate || "",
               "الوزن (كجم)": pd.weight || "",
@@ -3169,8 +4498,8 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 newDetails[newId] = {
                   belt:       String(row["الحزام"] || "أبيض").trim(),
                   subType:    String(row["نوع الاشتراك"] || "ابيض حتي بني 2").trim(),
-                  birthdate:  String(row["تاريخ الميلاد"] || "").trim(),
-                  joinDate:   String(row["تاريخ الانضمام"] || getToday()).trim(),
+                  birthdate:  normalizeDateValue(row["تاريخ الميلاد"]),
+                  joinDate:   normalizeDateValue(row["تاريخ الانضمام"]) || getToday(),
                   weight:     String(row["الوزن (كجم)"] || "").trim(),
                   height:     String(row["الطول (سم)"] || "").trim(),
                   phone:      String(row["تليفون ولي الأمر"] || "").trim(),
@@ -3224,7 +4553,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                     {(() => { const lastBelt = pd.beltHistory?.[pd.beltHistory?.length - 1]; const beltDate = lastBelt?.date || pd.joinDate; return beltDate ? <span>· حزام منذ: {formatDate(beltDate)}</span> : null; })()}
                     {pd.subType && (() => { const st = SUB_TYPES.find(s => s.label === pd.subType); return st ? <span style={{ color: st.color, fontWeight: 700, fontSize: 11 }}>{st.icon} {st.price} جنيه</span> : null; })()}
                     <span className={`badge ${pd.regFeePaid ? "badge-green" : "badge-red"}`} style={{ fontSize: 10 }}>🏷 {pd.regFeePaid ? "قيد مسدد" : "قيد غير مسدد"}</span>
-                    {pd.birthdate && (() => { const bd = pd.birthdate && typeof pd.birthdate === "string" ? new Date(pd.birthdate) : new Date(); const today = new Date(); const isToday = bd.getDate() === today.getDate() && bd.getMonth() === today.getMonth(); return <span style={{ fontSize: 10, color: isToday ? "var(--yellow)" : "var(--muted)" }}>{isToday ? "🎂 عيد ميلاده النهارده!" : formatDate(pd.birthdate)}</span>; })()}
+                    {pd.birthdate && (() => { const ndate = normalizeDateValue(pd.birthdate); const bd = ndate ? new Date(ndate) : new Date(); const today = new Date(); const isToday = bd.getDate() === today.getDate() && bd.getMonth() === today.getMonth(); return <span style={{ fontSize: 10, color: isToday ? "var(--yellow)" : "var(--muted)" }}>{isToday ? "🎂 عيد ميلاده النهارده!" : formatDate(ndate)}</span>; })()}
                     {pd.phone && <span style={{ fontSize: 11, color: "var(--accent2)" }}>📞 {pd.phone}</span>}
                     {pd.phone && <a href={`tel:${pd.phone}`} style={{ fontSize: 10, color: "var(--accent2)" }}>📞 {pd.phone}</a>}
                   </div>
@@ -3232,6 +4561,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               </div>
               <div style={{ display: "flex", gap: 6 }}>
                 {!transferMode && !copyMode && <>
+                  <button onClick={() => setProfilePlayer(p)} className="btn btn-ghost btn-xs" title="عرض الملف الكامل">👤</button>
                   <button onClick={() => setEditId(isEdit ? null : p.id)} className="btn btn-ghost btn-xs">✏️</button>
                   <button onClick={() => setConfirm({ msg: `أرشفة اللاعب "${p.name}"؟ يمكن إرجاعه لاحقاً من الأرشيف`, fn: () => { const archived = { id: p.id, name: p.name, coachId: p.coachId, archivedDate: getToday() }; setArchivedPlayers([archived, ...(archivedPlayers||[])]); setPlayers(players.filter(x => x.id !== p.id)); showToast(`تم أرشفة ${p.name} 🗂️`, "info"); } })} className="btn btn-xs" style={{ background: "rgba(255,165,0,0.15)", color: "var(--yellow)", border: "1px solid rgba(255,165,0,0.3)", fontSize: 11 }}>🗂️</button>
                 </>}
@@ -3314,23 +4644,38 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                   </div>
                 </div>
                 {/* سداد القيد الموسمي */}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--surface2)", borderRadius: 12, padding: "10px 14px", marginBottom: 10, border: `1px solid ${pd.regFeePaid ? "var(--accent)" : "var(--border)"}` }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <div className={`checkbox-custom ${pd.regFeePaid ? "checked" : ""}`}
-                      onClick={() => {
-                        setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, regFeePaid: !pd.regFeePaid } });
-                        showToast(!pd.regFeePaid ? `تم تسجيل سداد قيد ${p.name} ✅` : `تم إلغاء سداد قيد ${p.name}`, !pd.regFeePaid ? "success" : "info");
-                      }}>
-                      {pd.regFeePaid && <span style={{ color: "white", fontSize: 13 }}>✓</span>}
+                <div style={{ background: "var(--surface2)", borderRadius: 12, padding: "10px 14px", marginBottom: 10, border: `1px solid ${pd.regFeePaid ? "var(--accent)" : "var(--border)"}` }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: pd.regFeePaid ? 0 : 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div className={`checkbox-custom ${pd.regFeePaid ? "checked" : ""}`}
+                        onClick={() => {
+                          const nowPaid = !pd.regFeePaid;
+                          setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, regFeePaid: nowPaid, regFeePaidDate: nowPaid ? getToday() : null } });
+                          showToast(nowPaid ? `تم تسجيل سداد قيد ${p.name} ✅` : `تم إلغاء سداد قيد ${p.name}`, nowPaid ? "success" : "info");
+                        }}>
+                        {pd.regFeePaid && <span style={{ color: "white", fontSize: 13 }}>✓</span>}
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>رسوم القيد</div>
+                        <div style={{ fontSize: 11, color: "var(--muted)" }}>{pd.regFeePaidDate ? `سُدِّد: ${formatDate(pd.regFeePaidDate)}` : "رسوم القيد الموسمي"}</div>
+                      </div>
                     </div>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 13 }}>سداد القيد</div>
-                      <div style={{ fontSize: 11, color: "var(--muted)" }}>رسوم القيد الموسمي</div>
-                    </div>
+                    <span className={`badge ${pd.regFeePaid ? "badge-green" : "badge-red"}`}>
+                      {pd.regFeePaid ? "مسدد ✅" : "لم يسدد"}
+                    </span>
                   </div>
-                  <span className={`badge ${pd.regFeePaid ? "badge-green" : "badge-red"}`}>
-                    {pd.regFeePaid ? "مسدد ✅" : "لم يسدد"}
-                  </span>
+                  {!pd.regFeePaid && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+                      <label style={{ fontSize: 11, color: "var(--muted)", flexShrink: 0 }}>المبلغ:</label>
+                      <input type="number" className="input-field" style={{ marginBottom: 0, flex: 1 }}
+                        placeholder="مبلغ القيد (جنيه)"
+                        value={pd.regFeeAmount || ""}
+                        onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, regFeeAmount: Number(e.target.value) } })} />
+                    </div>
+                  )}
+                  {pd.regFeePaid && pd.regFeeAmount > 0 && (
+                    <div style={{ fontSize: 11, color: "var(--accent)", marginTop: 4, fontWeight: 700 }}>💰 {pd.regFeeAmount} جنيه</div>
+                  )}
                 </div>
                 {/* نوع الاشتراك */}
                 <div>
@@ -3342,7 +4687,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 {/* تاريخ الميلاد */}
                 <div>
                   <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>🎂 تاريخ الميلاد</label>
-                  <input type="date" className="input-field" value={pd.birthdate || ""} onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, birthdate: e.target.value } })} />
+                  <input type="date" className="input-field" value={normalizeDateValue(pd.birthdate) || ""} onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, birthdate: e.target.value } })} />
                 </div>
                 {/* تليفون ولي الأمر */}
                 <div>
@@ -4511,8 +5856,8 @@ function TournamentCard({ ev, setEvents, events, players, playerDetails, setPlay
               const data = regPlayers.map((p, idx) => {
                 const pd = playerDetails[p.id] || {};
                 const coach = coaches?.find(c => c.id === p.coachId);
-                const age = pd.birthdate ? today.getFullYear() - new Date(pd.birthdate).getFullYear() : "---";
-                return { "م": idx+1, "اسم اللاعب": p.name, "المدرب": coach?.name||"---", "الحزام": pd.belt||"---", "تاريخ الميلاد": formatDate(pd.birthdate)||"---", "السن": age, "الوزن (كجم)": pd.weight||"---", "الطول (سم)": pd.height||"---", "نوع الاشتراك": pd.subType||"---" };
+                const age = calcAge(pd.birthdate) ?? "---";
+                return { "م": idx+1, "اسم اللاعب": p.name, "المدرب": coach?.name||"---", "الحزام": pd.belt||"---", "تاريخ الميلاد": formatDate(normalizeDateValue(pd.birthdate))||"---", "السن": age, "الوزن (كجم)": pd.weight||"---", "الطول (سم)": pd.height||"---", "نوع الاشتراك": pd.subType||"---" };
               });
               const ws = window.XLSX.utils.json_to_sheet(data);
               ws["!cols"] = [{wch:4},{wch:20},{wch:15},{wch:12},{wch:14},{wch:6},{wch:10},{wch:10},{wch:14}];
@@ -6652,6 +7997,7 @@ function InternalMessages({ user, coaches, messages, setMessages }) {
     };
     setMessages([...messages, msg]);
     showToast("تم إرسال الرسالة ✅", "success");
+    sendLocalNotification("💬 رسالة جديدة", `${user?.name || ""}: ${newMsg.slice(0,60)}`);
     setNewMsg(""); setToCoach("");
   };
 
@@ -6926,13 +8272,66 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
   const avgAtt = myPlayers.length ? Math.round(totalAtt / myPlayers.length) : 0;
   const activeSubs = myPlayers.filter(p => checkSubStatus(payments[p.id]?.date).valid).length;
 
+  const now2 = new Date();
+  const todayIdxC = now2.getDay();
+  const DAYS_ARC = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+  const coachSched = trainingSettings?.[teamScheduleKey];
+  const todaySession = coachSched?.sessions?.[todayIdxC];
+  const hasTrainingToday = coachSched?.days?.includes(todayIdxC) && todaySession;
+  const hour2 = now2.getHours();
+  const startH2 = todaySession?.startHour ?? 17;
+  const endH2 = startH2 + Math.floor((todaySession?.duration??60)/60);
+  const isLive = hasTrainingToday && hour2 >= startH2 && hour2 <= endH2;
+  const isSoon = hasTrainingToday && hour2 >= startH2-1 && hour2 < startH2;
+  const payRate2 = myPlayers.length ? Math.round((myPlayers.filter(p=>checkSubStatus(payments[p.id]?.date).valid).length/myPlayers.length)*100) : 0;
+
   return (
     <div>
-      {/* منتقي الفرق - يظهر فقط لو المدرب عنده أكتر من فرقة */}
+      {/* ── Header بطاقة المدرب ── */}
+      <div style={{background:"linear-gradient(135deg,#0a1628,#1a2d50)",borderRadius:24,padding:"18px 16px",marginBottom:12,position:"relative",overflow:"hidden"}}>
+        <div style={{position:"absolute",top:-30,right:-30,width:120,height:120,background:"rgba(201,168,76,0.08)",borderRadius:"50%"}}/>
+        <div style={{position:"absolute",bottom:-20,left:-20,width:80,height:80,background:"rgba(0,212,170,0.06)",borderRadius:"50%"}}/>
+        <div style={{position:"relative",zIndex:1}}>
+          <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:14}}>
+            <div style={{width:52,height:52,borderRadius:18,background:"linear-gradient(135deg,#c9a84c,#a07830)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:26,flexShrink:0}}>🥋</div>
+            <div>
+              <div style={{fontWeight:900,fontSize:16,color:"white"}}>{coach.name}</div>
+              <div style={{fontSize:12,color:"rgba(255,255,255,0.5)",marginTop:2}}>مدرب · {myPlayers.length} لاعب</div>
+            </div>
+            {(isLive||isSoon) && (
+              <div style={{marginRight:"auto",background:isLive?"rgba(255,69,96,0.2)":"rgba(0,212,170,0.2)",border:`1px solid ${isLive?"var(--red)":"var(--accent)"}`,borderRadius:12,padding:"6px 12px",textAlign:"center"}}>
+                <div style={{fontSize:11,fontWeight:800,color:isLive?"var(--red)":"var(--accent)"}}>{isLive?"🔴 لايف":"⏰ قريباً"}</div>
+                <div style={{fontSize:10,color:"rgba(255,255,255,0.5)"}}>{startH2}:00</div>
+              </div>
+            )}
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+            {[
+              {val:myPlayers.length,label:"لاعبين",color:"#60a5fa"},
+              {val:`${avgAtt}`,label:"متوسط الحضور",color:"var(--accent)",suffix:"%"},
+              {val:`${payRate2}`,label:"السداد",color:"var(--yellow)",suffix:"%"},
+            ].map(({val,label,color,suffix=""})=>(
+              <div key={label} style={{background:"rgba(255,255,255,0.06)",borderRadius:14,padding:"10px 8px",textAlign:"center"}}>
+                <div style={{fontSize:22,fontWeight:900,color,lineHeight:1}}>{val}{suffix}</div>
+                <div style={{fontSize:10,color:"rgba(255,255,255,0.5)",marginTop:4}}>{label}</div>
+              </div>
+            ))}
+          </div>
+          {hasTrainingToday && (
+            <div style={{marginTop:10,background:"rgba(0,212,170,0.1)",border:"1px solid rgba(0,212,170,0.3)",borderRadius:12,padding:"8px 12px",display:"flex",alignItems:"center",gap:8}}>
+              <span style={{fontSize:16}}>📅</span>
+              <span style={{fontSize:12,color:"var(--accent)",fontWeight:700}}>تدريب {DAYS_ARC[todayIdxC]} — {startH2}:00 ({todaySession.duration??60} د)</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* منتقي الفرق */}
       {hasMultiTeams && (
-        <div className="tab-bar" style={{ marginBottom: 10 }}>
+        <div style={{display:"flex",gap:8,marginBottom:12,overflowX:"auto",paddingBottom:4}}>
           {myTeams.map(tm => (
-            <button key={tm.id} onClick={() => setSelectedTeamId(tm.id)} className={`tab-item ${String(selectedTeamId)===String(tm.id) ? "active" : ""}`}>
+            <button key={tm.id} onClick={() => setSelectedTeamId(tm.id)}
+              style={{flexShrink:0,padding:"8px 16px",borderRadius:20,border:"none",background:String(selectedTeamId)===String(tm.id)?"linear-gradient(135deg,#c9a84c,#a07830)":"var(--surface2)",color:String(selectedTeamId)===String(tm.id)?"white":"var(--muted2)",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"Tajawal,sans-serif"}}>
               🥋 {tm.name}
             </button>
           ))}
@@ -7031,6 +8430,26 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
       <CoachForgotPassword coach={coach} editRequests={editRequests} setEditRequests={setEditRequests} />
       <ChangePassword coach={coach} coaches={coaches} setCoaches={setCoaches} />
 
+      {/* ─── Bottom Nav Coach (Mobile) ─── */}
+      <div className="bottom-nav">
+        <div className="bottom-nav-inner">
+          {[
+            {key:"today",    icon:"📋", label:"تحضير" },
+            {key:"payments", icon:"💰", label:"سداد"  },
+            {key:"reports",  icon:"📊", label:"تقارير"},
+            {key:"messages", icon:"💬", label:"رسائل" },
+            {key:"coachMore",icon:"⋯",  label:"المزيد"},
+          ].map(n => (
+            <button key={n.key} className={`bnav-item ${tab===n.key?"active":""}`}
+              onClick={()=>{if(n.key!=="coachMore")setTab(n.key);}}>
+              <span className="bnav-icon">{n.icon}</span>
+              <span>{n.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ─── Desktop tab bar ─── */}
       <div className="tab-bar">
         {[["today", "📋 تحضير"], ["payments", "💰 سداد"], ["reports", "📊 تقارير"], ["notes", "📝 ملاحظات"], ["events", "🏆 فعاليات"], ["calendar", "📅 تقويم"], ["plan", "📋 خطة"], ["rating", "⭐ تقييم"], ["messages", "💬 رسائل"]].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`tab-item ${tab === k ? "active" : ""}`}>{l}</button>
@@ -7095,7 +8514,7 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <b>{p.name}</b>
                       {pd.belt && <BeltBadge belt={pd.belt} />}
-                      {pd.birthdate && typeof pd.birthdate === "string" && (() => { const d = new Date(pd.birthdate); const t = new Date(); return d.getDate()===t.getDate()&&d.getMonth()===t.getMonth() ? <span style={{fontSize:12}}>🎂</span> : null; })()}
+                      {normalizeDateValue(pd.birthdate) && (() => { const d = new Date(normalizeDateValue(pd.birthdate)); const t = new Date(); return d.getDate()===t.getDate()&&d.getMonth()===t.getMonth() ? <span style={{fontSize:12}}>🎂</span> : null; })()}
                       {pd.medical && <span style={{ fontSize: 10, color: "var(--red)", fontWeight: 700, background: "rgba(255,69,96,0.1)", padding: "2px 6px", borderRadius: 6 }}>⚕️ {pd.medical}</span>}
                     </div>
                     <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 2, flexWrap: "wrap" }}>
@@ -7156,7 +8575,7 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
         const pd = playerDetails[p.id] || {};
         const badges = getPlayerBadges(p.id, coach.id, attendance, selectedTeamId);
         const today = new Date();
-        const isBirthday = pd.birthdate && (() => { const d = new Date(pd.birthdate); return d.getDate() === today.getDate() && d.getMonth() === today.getMonth(); })();
+        const isBirthday = normalizeDateValue(pd.birthdate) && (() => { const d = new Date(normalizeDateValue(pd.birthdate)); return d.getDate() === today.getDate() && d.getMonth() === today.getMonth(); })();
         return (
           <div key={p.id} className="player-row" style={{ borderRight: `4px solid ${sub.valid ? "var(--accent)" : "var(--red)"}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>

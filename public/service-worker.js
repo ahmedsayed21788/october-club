@@ -32,9 +32,8 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Fetch: Network First — لو الانترنت موجود يجيب من السيرفر، لو لأ يجيب من الكاش
+// Fetch: Network First
 self.addEventListener("fetch", (event) => {
-  // Firebase requests دايماً من الشبكة
   if (event.request.url.includes("firestore.googleapis.com") ||
       event.request.url.includes("firebase")) {
     return;
@@ -43,7 +42,6 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // حفظ نسخة في الكاش
         if (response.ok && event.request.method === "GET") {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
@@ -51,12 +49,42 @@ self.addEventListener("fetch", (event) => {
         return response;
       })
       .catch(() => {
-        // لو الشبكة مش موجودة، ابحث في الكاش
         return caches.match(event.request).then((cached) => {
           if (cached) return cached;
-          // Fallback للصفحة الرئيسية
           return caches.match("/index.html");
         });
       })
+  );
+});
+
+// ── Push Notifications ──
+// لما يجي إشعار من السيرفر (مستقبلاً)
+self.addEventListener("push", (event) => {
+  const data = event.data ? event.data.json() : {};
+  const title = data.title || "نادي 6 أكتوبر";
+  const options = {
+    body: data.body || "",
+    icon: "/logo192.png",
+    badge: "/logo192.png",
+    dir: "rtl",
+    lang: "ar",
+    data: { url: data.url || "/" },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// لما المستخدم يضغط على الإشعار
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || "/";
+  event.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      // لو التطبيق مفتوح خليه يتفوكس
+      for (const client of clientList) {
+        if (client.url === url && "focus" in client) return client.focus();
+      }
+      // لو مش مفتوح افتحه
+      if (clients.openWindow) return clients.openWindow(url);
+    })
   );
 });
