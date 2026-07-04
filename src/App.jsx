@@ -1901,7 +1901,7 @@ const adminLog = (action, user) => {
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 18 }}>الطالبية</div>
+                <div className="logo-text" style={{ fontSize: 18 }}>نادي اكتوبر</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
@@ -3475,7 +3475,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
     const ws = window.XLSX.utils.json_to_sheet(data);
     const wb = window.XLSX.utils.book_new();
     window.XLSX.utils.book_append_sheet(wb, ws, "التقرير العام");
-    window.XLSX.writeFile(wb, `تقرير_نادي_الطلبية_${getToday()}.xlsx`);
+    window.XLSX.writeFile(wb, `تقرير_نادي_اكتوبر${getToday()}.xlsx`);
     showToast("تم تصدير التقرير بنجاح ✅", "success");
   };
 
@@ -3571,6 +3571,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
 // ═══════════════════════════════ SUPERVISOR DASHBOARD ═══════════════════════════════
 function SupervisorDashboard({ supervisor, coaches, players, playerDetails, attendance, payments, events, coachAttendance, setCoachAttendance, trainingSettings, editRequests, messages, setMessages }) {
   const [tab, setTab] = useState("overview");
+  const [showMore, setShowMore] = useState(false);
   const myCoaches = coaches.filter(c => (supervisor.supervisedCoachIds||[]).includes(c.id));
   const myPlayers = players.filter(p => myCoaches.some(c => c.id === p.coachId));
   const now = new Date();
@@ -3616,14 +3617,24 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
             {key:"alerts",   icon:"⚠️", label:"تنبيهات"},
             {key:"supMore",  icon:"⋯",  label:"المزيد"},
           ].map(n => (
-            <button key={n.key} className={`bnav-item ${tab===n.key||n.key==="supMore"&&["coaches","payments","attendance","events","weeklyReport","compare","coachNotes","messages","requests"].includes(tab)?"active":""}`}
-              onClick={()=>{if(n.key!=="supMore")setTab(n.key);}} style={{position:"relative"}}>
+            <button key={n.key} className={`bnav-item ${tab===n.key||n.key==="supMore"&&["coaches","payments","attendance","events","weeklyReport","compare","coachNotes","messages","requests","supPDF","sendNote"].includes(tab)?"active":""}`}
+              onClick={()=>{ if(n.key==="supMore") setShowMore(s=>!s); else { setTab(n.key); setShowMore(false); } }} style={{position:"relative"}}>
               <span className="bnav-icon">{n.icon}</span>
               <span>{n.label}</span>
               {n.key==="supMore" && pendingReqs.length>0 && <span className="bnav-badge">{pendingReqs.length}</span>}
             </button>
           ))}
         </div>
+        {showMore && (
+          <div style={{padding:"10px 12px 4px",borderTop:"1px solid var(--border)",display:"flex",flexWrap:"wrap",gap:6}}>
+            {[["coaches","🥋 المدربون"],["payments","💰 السداد"],["attendance","📋 حضور اللاعبين"],["events","🏆 الفعاليات"],["weeklyReport","📊 أسبوعي"],["compare","📈 مقارنة"],["coachNotes","📝 ملاحظات"],["messages","💬 رسائل"],["supPDF","📄 تقرير PDF"],["sendNote","📨 ملاحظة للمدرب"],["requests", pendingReqs.length>0?`📋 طلبات (${pendingReqs.length})`:"📋 طلبات"]].map(([k,l])=>(
+              <button key={k} onClick={()=>{setTab(k);setShowMore(false);}}
+                style={{padding:"7px 12px",borderRadius:20,border:"1px solid var(--border)",background:tab===k?"var(--accent)":"var(--surface2)",color:tab===k?"white":"var(--text)",fontSize:12,cursor:"pointer",fontFamily:"Tajawal,sans-serif",whiteSpace:"nowrap"}}>
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
 
@@ -8771,6 +8782,7 @@ function CoachPayments({ myPlayers, payments, setPayments, playerDetails, coach 
 // ═══════════════════════════════ COACH VIEW ═══════════════════════
 function CoachView({ coach, players, setPlayers, attendance, setAttendance, payments, setPayments, notes, setNotes, playerDetails, setPlayerDetails, events, logs, setLogs, playerExtra, setPlayerExtra, trainingSettings, coaches, setCoaches, messages, setMessages, trainingPlan, setTrainingPlan, editRequests, setEditRequests, adminPhone }) {
   const [tab, setTab] = useState("today");
+  const [showMore, setShowMore] = useState(false);
   const [selectedDate, setSelectedDate] = useState(getToday());
   const [absenceNotes, setAbsenceNotes] = useState({});
 
@@ -8966,13 +8978,23 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
             {key:"messages", icon:"💬", label:"رسائل" },
             {key:"coachMore",icon:"⋯",  label:"المزيد"},
           ].map(n => (
-            <button key={n.key} className={`bnav-item ${tab===n.key?"active":""}`}
-              onClick={()=>{if(n.key!=="coachMore")setTab(n.key);}}>
+            <button key={n.key} className={`bnav-item ${tab===n.key || (n.key==="coachMore" && ["notes","events","calendar","plan","rating"].includes(tab)) ?"active":""}`}
+              onClick={()=>{ if(n.key==="coachMore") setShowMore(s=>!s); else { setTab(n.key); setShowMore(false); } }}>
               <span className="bnav-icon">{n.icon}</span>
               <span>{n.label}</span>
             </button>
           ))}
         </div>
+        {showMore && (
+          <div style={{padding:"10px 12px 4px",borderTop:"1px solid var(--border)",display:"flex",flexWrap:"wrap",gap:6}}>
+            {[["notes","📝 ملاحظات"],["events","🏆 فعاليات"],["calendar","📅 تقويم"],["plan","📋 خطة"],["rating","⭐ تقييم"]].map(([k,l])=>(
+              <button key={k} onClick={()=>{setTab(k);setShowMore(false);}}
+                style={{padding:"7px 12px",borderRadius:20,border:"1px solid var(--border)",background:tab===k?"var(--accent)":"var(--surface2)",color:tab===k?"white":"var(--text)",fontSize:12,cursor:"pointer",fontFamily:"Tajawal,sans-serif",whiteSpace:"nowrap"}}>
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ─── Desktop tab bar ─── */}
