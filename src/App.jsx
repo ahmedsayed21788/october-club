@@ -1009,6 +1009,8 @@ select.input-field option { background: var(--surface); }
   top: 0;
   z-index: 100;
   backdrop-filter: blur(16px);
+  overflow: hidden;
+  gap: 8px;
 }
 .logo-text {
   font-size: 20px;
@@ -1161,7 +1163,15 @@ select.input-field option { background: var(--surface); }
   .btn { padding: 10px 14px; font-size: 13px; }
   .stat-value { font-size: 20px; }
   .player-row { padding: 12px 14px; }
-  .header-bar { padding: 12px 16px; }
+@media (max-width: 640px) {
+  .header-bar { padding: 10px 12px; }
+  .header-bar .header-logo-block { display: none; }
+  .header-bar .header-user-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header-bar .header-user-role { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .header-bar .header-actions { gap: 4px !important; }
+  .header-bar .header-actions button { width: 32px !important; height: 32px !important; font-size: 14px !important; }
+  .header-bar .header-actions .btn { padding: 6px 10px !important; font-size: 12px !important; }
+}
 }
 
 /* Calendar styles */
@@ -1889,23 +1899,23 @@ const adminLog = (action, user) => {
             </div>
           )}
           <div className="header-bar">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
               {!user.isAdmin && <CoachAvatar coach={user} size={40} />}
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 15 }}>{user.name}</div>
-                <small style={{ color: "var(--muted)", fontSize: 11 }}>{user.isAdmin ? "🛡 مدير" : user.role === "supervisor" ? `👔 ${user.supervisorTitle || "مشرف"}` : "🥋 مدرب"} · {currentSeason}</small>
+              <div style={{ minWidth: 0 }}>
+                <div className="header-user-name" style={{ fontWeight: 800, fontSize: 15 }}>{user.name}</div>
+                <small className="header-user-role" style={{ color: "var(--muted)", fontSize: 11 }}>{user.isAdmin ? "🛡 مدير" : user.role === "supervisor" ? `👔 ${user.supervisorTitle || "مشرف"}` : "🥋 مدرب"} · {currentSeason}</small>
               </div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div className="header-logo-block" style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div style={{ position: "relative" }}>
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 18 }}>نادي اكتوبر</div>
+                <div className="logo-text" style={{ fontSize: 18 }}>اكتوبر</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div className="header-actions" style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
               <PWAInstallButton />
               {saveStatus && (
                 <div style={{ fontSize: 11, fontWeight: 700, padding: "4px 10px", borderRadius: 8, whiteSpace: "nowrap",
