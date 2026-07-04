@@ -506,16 +506,6 @@ function sendLocalNotification(title, body, icon = "/icon-192.png") {
 
 // زرار تثبيت التطبيق
 let pwaInstallPrompt = null;
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  pwaInstallPrompt = e;
-  // أظهر أي زرار تثبيت موجود
-  document.querySelectorAll(".pwa-install-btn").forEach(b => b.style.display = "flex");
-});
-window.addEventListener("appinstalled", () => {
-  pwaInstallPrompt = null;
-  document.querySelectorAll(".pwa-install-btn").forEach(b => b.style.display = "none");
-});
 
 function PWAInstallButton() {
   const [visible, setVisible] = useState(false);
@@ -1009,7 +999,6 @@ select.input-field option { background: var(--surface); }
   top: 0;
   z-index: 100;
   backdrop-filter: blur(16px);
-  overflow: hidden;
   gap: 8px;
 }
 .logo-text {
@@ -3026,14 +3015,13 @@ function AdminAnalytics({ coaches, players, attendance, payments, playerDetails,
   const activeCoaches = coaches.filter(c=>!c.isAdmin && c.role!=="supervisor");
 
   // ── توزيع الأحزمة ──
-  const beltColors = {"أبيض":"#e5e5e5","أصفر":"#f5d020","برتقالي":"#ff8c00","أخضر":"#22c55e","أزرق":"#3b82f6","بني":"#8b4513","أسود":"#1a1a1a"};
   const beltCounts = {};
   players.forEach(p => { const b = playerDetails[p.id]?.belt || "أبيض"; beltCounts[b] = (beltCounts[b]||0)+1; });
-  const beltData = Object.entries(beltCounts).map(([label,value]) => ({label,value,color:beltColors[label]||"var(--accent2)"}));
+  const beltData = Object.entries(beltCounts).map(([label,value]) => ({label,value,color: BELTS.find(b=>b.label===label)?.color || "var(--accent2)"}));
 
   // ── توزيع أنواع الاشتراك ──
   const subCounts = {};
-  players.forEach(p => { const s = playerDetails[p.id]?.subType || "غير محدد"; subCounts[s] = (subCounts[s]||0)+1; });
+  players.forEach(p => { const s = findSubType(playerDetails[p.id]?.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label; subCounts[s] = (subCounts[s]||0)+1; });
   const subColors = ["#3b82f6","#f5d020","#22c55e","#ff8c00","#c084fc","#ef4444","#06b6d4","#8b4513","#ec4899","#84cc16"];
   const subData = Object.entries(subCounts).map(([label,value],i) => ({label,value,color:subColors[i%subColors.length]}));
 
