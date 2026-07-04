@@ -3485,7 +3485,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
     const ws = window.XLSX.utils.json_to_sheet(data);
     const wb = window.XLSX.utils.book_new();
     window.XLSX.utils.book_append_sheet(wb, ws, "التقرير العام");
-    window.XLSX.writeFile(wb, `تقرير_نادي_اكتوبر${getToday()}.xlsx`);
+    window.XLSX.writeFile(wb, `تقرير_نادي_اكتوبر_${getToday()}.xlsx`);
     showToast("تم تصدير التقرير بنجاح ✅", "success");
   };
 
@@ -5025,13 +5025,38 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                     <select className="input-field" style={{ marginBottom: 0 }} value={String(p.coachId)}
                       onChange={e => {
                         const newCoachId = e.target.value;
+                        const newCoach = coaches.find(c => String(c.id) === String(newCoachId));
+                        const newCoachTeams = getCoachTeams(newCoach);
                         setPlayers(players.map(x => x.id === p.id ? { ...x, coachId: newCoachId } : x));
+                        // لو المدرب الجديد عنده فرق مختلفة، نحطه في أول فرقة عنده تلقائياً
+                        setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, teamId: newCoachTeams[0]?.id } });
                         showToast(`تم نقل ${p.name} لمدرب جديد ✅`, "success");
                       }}>
                       {coaches.filter(c => !c.isAdmin).map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
                     </select>
                   </div>
                 </div>
+                {/* اختيار الفرقة — يظهر فقط لو المدرب عنده أكتر من فرقة */}
+                {(() => {
+                  const currentCoach = coaches.find(c => String(c.id) === String(p.coachId));
+                  const coachTeams = getCoachTeams(currentCoach);
+                  if (coachTeams.length <= 1) return null;
+                  const currentTeamId = getPlayerTeamId(p, playerDetails, currentCoach);
+                  return (
+                    <div style={{ marginBottom: 10 }}>
+                      <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>👥 الفرقة</label>
+                      <select className="input-field" style={{ marginBottom: 0 }} value={String(currentTeamId)}
+                        onChange={e => {
+                          const newTeamId = e.target.value;
+                          setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, teamId: newTeamId } });
+                          const newTeamName = coachTeams.find(t => String(t.id) === newTeamId)?.name || "";
+                          showToast(`تم نقل ${p.name} لفرقة ${newTeamName} ✅`, "success");
+                        }}>
+                        {coachTeams.map(t => <option key={t.id} value={String(t.id)}>{t.name}</option>)}
+                      </select>
+                    </div>
+                  );
+                })()}
                 <div className="grid-2">
                   <div>
                     <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>الحزام</label>
