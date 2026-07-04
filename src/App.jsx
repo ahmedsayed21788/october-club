@@ -40,6 +40,29 @@ const SUB_TYPES = [
   { label: "تجهيزى", price: 450, color: "#00d4aa", icon: "🥋" },
 ];
 
+// تطبيع النص العربي لمقارنة مرنة (يتجاهل الألف المقصورة/العادية، الهمزات، التاء المربوطة، المسافات)
+const normalizeArabicText = (str) => {
+  if (!str || typeof str !== "string") return "";
+  return str.trim()
+    .replace(/[أإآا]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, "");
+};
+
+// إيجاد نوع الاشتراك بمقارنة مرنة — بيتعامل مع فروق الإملاء زي "تجهيزي" مقابل "تجهيزى"
+const findSubType = (subTypeLabel) => {
+  if (!subTypeLabel) return null;
+  const normalized = normalizeArabicText(subTypeLabel);
+  return SUB_TYPES.find(s => normalizeArabicText(s.label) === normalized) || null;
+};
+
+// سعر نوع الاشتراك بأمان — بيرجع آخر سعر في القائمة لو مفيش تطابق (بدل رقم ثابت قديم)
+const getSubTypePrice = (subTypeLabel) => {
+  const st = findSubType(subTypeLabel);
+  return st ? st.price : SUB_TYPES[SUB_TYPES.length - 1].price;
+};
+
 const BADGES = [
   { id: "streak10", label: "ملتزم 🔥", desc: "10 أيام متتالية", color: "#ff7a00", icon: "🔥" },
   { id: "streak20", label: "أسطورة ⚡", desc: "20 يوم متتالي", color: "#ffc300", icon: "⚡" },
@@ -195,7 +218,7 @@ const checkAndAutoBackup = (players, coaches, attendance, payments, playerDetail
 const generateMonthlyReport = (players, coaches, attendance, payments, playerDetails, month) => {
   const activeP = players.filter(p => checkSubStatus(payments[p.id]?.date).valid);
   const totalRevenue = activeP.reduce((sum, p) => {
-    const st = SUB_TYPES.find(s => s.label === (playerDetails[p.id]?.subType));
+    const st = findSubType(playerDetails[p.id]?.subType);
     return sum + (st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price);
   }, 0);
 
@@ -636,15 +659,6 @@ const getSmartAlerts = (players, attendance, payments, coaches, playerDetails = 
       alerts.push({ type: "subscription", msg: `اشتراك ${p.name} منتهي`, coach: coach?.name, color: "var(--yellow)", icon: "💳" });
     }
 
-    // عيد ميلاد النهارده
-    if (pd.birthdate) {
-      const bd = normalizeDateValue(pd.birthdate) ? new Date(normalizeDateValue(pd.birthdate)) : new Date();
-      if (bd.getDate() === today.getDate() && bd.getMonth() === today.getMonth()) {
-        const age = today.getFullYear() - bd.getFullYear();
-        alerts.push({ type: "birthday", msg: `🎂 عيد ميلاد ${p.name} النهارده! (${age} سنة)`, coach: coach?.name, color: "var(--yellow)", icon: "🎂" });
-      }
-    }
-
     // قيد غير مسدد مع وجود فعالية
     if (pd.examRegistered && !pd.feePaid) {
       alerts.push({ type: "fee", msg: `${p.name} مسجل في فعالية ولم يسدد القيد`, coach: coach?.name, color: "var(--orange)", icon: "💰" });
@@ -659,6 +673,40 @@ let toastSetters = [];
 const showToast = (msg, type = "success") => {
   toastSetters.forEach(fn => fn(prev => [...prev, { id: Date.now(), msg, type }]));
 };
+
+// نظام Undo — بينفذ العملية الفعلية (commitFn) بعد مهلة، وبيديك زرار "تراجع" يلغيها
+let undoToastSetters = [];
+const showUndoToast = (msg, commitFn, delayMs = 5000) => {
+  const id = Date.now() + Math.random();
+  let cancelled = false;
+  const timer = setTimeout(() => { if (!cancelled) commitFn(); undoToastSetters.forEach(fn => fn(prev => prev.filter(t => t.id !== id))); }, delayMs);
+  const cancel = () => { cancelled = true; clearTimeout(timer); undoToastSetters.forEach(fn => fn(prev => prev.filter(t => t.id !== id))); };
+  undoToastSetters.forEach(fn => fn(prev => [...prev, { id, msg, cancel, delayMs }]));
+};
+
+function UndoToastContainer() {
+  const [items, setItems] = useState([]);
+  useEffect(() => { undoToastSetters.push(setItems); return () => { undoToastSetters = undoToastSetters.filter(f => f !== setItems); }; }, []);
+  if (items.length === 0) return null;
+  return (
+    <div style={{ position: "fixed", bottom: 84, left: "50%", transform: "translateX(-50%)", zIndex: 9998, display: "flex", flexDirection: "column", gap: 8, width: "92%", maxWidth: 380 }}>
+      {items.map(t => (
+        <div key={t.id} style={{
+          background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14,
+          padding: "10px 14px", display: "flex", alignItems: "center", gap: 10,
+          boxShadow: "0 8px 30px rgba(0,0,0,0.4)", animation: "slideDown 0.3s ease", direction: "rtl"
+        }}>
+          <span style={{ flex: 1, fontSize: 13, fontWeight: 700, color: "var(--text)" }}>{t.msg}</span>
+          <button onClick={t.cancel} style={{
+            background: "linear-gradient(135deg,#c9a84c,#a07830)", color: "white", border: "none",
+            borderRadius: 10, padding: "6px 14px", fontSize: 12, fontWeight: 800, cursor: "pointer",
+            fontFamily: "'Tajawal',sans-serif", whiteSpace: "nowrap", flexShrink: 0
+          }}>↩️ تراجع</button>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function ToastContainer() {
   const [toasts, setToasts] = useState([]);
@@ -685,6 +733,45 @@ function ToastContainer() {
 }
 
 // Confirm Modal
+// ─────────── BirthdateInput (سنة فقط أو تاريخ كامل) ───────────
+function BirthdateInput({ value, onChange }) {
+  const normalized = normalizeDateValue(value);
+  // لو القيمة المخزنة هي 1 يناير بالظبط، على الأرجح كانت مُدخلة كـ "سنة فقط"
+  const isYearOnly = normalized && normalized.endsWith("-01-01");
+  const [mode, setMode] = useState(isYearOnly ? "year" : (normalized ? "full" : "year"));
+  const currentYear = new Date().getFullYear();
+  const yearValue = normalized ? normalized.slice(0,4) : "";
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+        <button type="button" onClick={() => setMode("year")}
+          style={{ flex: 1, padding: "5px 8px", borderRadius: 8, border: `1px solid ${mode==="year"?"var(--accent2)":"var(--border)"}`, background: mode==="year"?"rgba(30,111,191,0.15)":"var(--surface2)", color: mode==="year"?"var(--accent2)":"var(--muted)", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "Tajawal,sans-serif" }}>
+          🎂 سنة الميلاد فقط
+        </button>
+        <button type="button" onClick={() => setMode("full")}
+          style={{ flex: 1, padding: "5px 8px", borderRadius: 8, border: `1px solid ${mode==="full"?"var(--accent2)":"var(--border)"}`, background: mode==="full"?"rgba(30,111,191,0.15)":"var(--surface2)", color: mode==="full"?"var(--accent2)":"var(--muted)", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "Tajawal,sans-serif" }}>
+          📅 تاريخ كامل
+        </button>
+      </div>
+      {mode === "year" ? (
+        <input type="number" className="input-field" style={{ marginBottom: 0 }}
+          placeholder={`مثال: ${currentYear - 15}`} min="1950" max={currentYear}
+          value={yearValue}
+          onChange={e => {
+            const y = e.target.value;
+            if (!y) { onChange(""); return; }
+            onChange(`${y}-01-01`);
+          }} />
+      ) : (
+        <input type="date" className="input-field" style={{ marginBottom: 0 }}
+          value={normalized || ""}
+          onChange={e => onChange(e.target.value)} />
+      )}
+    </div>
+  );
+}
+
 function ConfirmModal({ open, msg, onConfirm, onCancel }) {
   if (!open) return null;
   return (
@@ -1747,13 +1834,14 @@ const adminLog = (action, user) => {
   const showWeeklyAlert = isSunday && !weeklyAlertDismissed && user?.isAdmin;
 
   if (loading) return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", background: "var(--bg)", fontFamily: "'Tajawal',sans-serif", direction: "rtl" }}>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100dvh", background: "var(--bg)", fontFamily: "'Tajawal',sans-serif", direction: "rtl" }}>
       <style>{`
         @keyframes splashPulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.1);opacity:0.85} }
+        @keyframes splashLogoPulse { 0%,100%{transform:translate(-50%,-50%) scale(1)} 50%{transform:translate(-50%,-50%) scale(1.06)} }
         @keyframes splashFade { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
         @keyframes goldSpin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
         @keyframes goldPulse { 0%,100%{box-shadow:0 0 20px rgba(201,168,76,0.3)} 50%{box-shadow:0 0 40px rgba(201,168,76,0.6)} }
-        .splash-logo { animation: splashPulse 2s ease-in-out infinite; }
+        .splash-logo { animation: splashLogoPulse 2s ease-in-out infinite; }
         .splash-text { animation: splashFade 0.8s ease forwards; }
         .splash-ring { animation: goldSpin 2s linear infinite; }
         .splash-wrapper { animation: goldPulse 2s ease-in-out infinite; }
@@ -1770,7 +1858,7 @@ const adminLog = (action, user) => {
             </linearGradient>
           </defs>
         </svg>
-        <img src="/logo192.png" alt="logo" className="splash-logo" style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 110, height: 110, objectFit: "contain", borderRadius: 20 }} />
+        <img src="/logo192.png" alt="logo" className="splash-logo" style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 88, height: 88, objectFit: "contain", borderRadius: 18 }} />
       </div>
       <div className="splash-text" style={{ fontSize: 28, fontWeight: 900, background: "linear-gradient(135deg,#e8c96d,#c9a84c,#2d8ae0)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", letterSpacing: 2 }}>نادي 6 أكتوبر</div>
       <div className="splash-text" style={{ fontSize: 12, color: "var(--muted)", marginTop: 8, animationDelay: "0.3s", letterSpacing: 3, textTransform: "uppercase" }}>Academy Management</div>
@@ -1781,9 +1869,10 @@ const adminLog = (action, user) => {
   );
 
   return (
-    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100vh", background: "var(--bg)", color: "var(--text)" }}>
+    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100dvh", background: "var(--bg)", color: "var(--text)", overflowX: "hidden" }}>
       <style>{globalCSS}</style>
       <ToastContainer />
+      <UndoToastContainer />
       {showGlobalSearch && (
         <GlobalSearch players={players} coaches={coaches} playerDetails={playerDetails} payments={payments} onClose={()=>setShowGlobalSearch(false)} />
       )}
@@ -2014,7 +2103,7 @@ function PlayerProfileModal({ player, playerDetails, attendance, payments, coach
   const maxBar = Math.max(...last6.map(m=>m.val),1);
   const pm = payments[player.id];
   const paid = checkSubStatus(pm?.date).valid;
-  const subType = SUB_TYPES.find(s=>s.label===pd.subType);
+  const subType = findSubType(pd.subType);
   const age = calcAge(pd.birthdate);
 
   return (
@@ -2040,6 +2129,7 @@ function PlayerProfileModal({ player, playerDetails, attendance, payments, coach
                   {paid?"✅ اشتراك نشط":"❌ منتهي"}
                 </span>
                 {pd.regFeePaid && <span style={{fontSize:10,background:"rgba(30,111,191,0.2)",color:"var(--accent2)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>🏷 قيد مسدد</span>}
+                {pd.medicalCheckDone && <span style={{fontSize:10,background:"rgba(0,212,170,0.2)",color:"var(--accent)",padding:"2px 8px",borderRadius:10,fontWeight:700}}>⚕️ كشف طبي ✓</span>}
               </div>
             </div>
           </div>
@@ -2119,7 +2209,7 @@ function LoginPage({ coaches, onLogin }) {
   };
 
   return (
-    <div onClick={enableAudio} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", padding: 16, position: "relative", overflow: "hidden" }}>
+    <div onClick={enableAudio} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", padding: 16, position: "relative", overflow: "hidden" }}>
       {/* Animated background */}
       <style>{`
         @keyframes float1 { 0%,100%{transform:translate(0,0) rotate(0deg)} 50%{transform:translate(20px,-30px) rotate(180deg)} }
@@ -2226,7 +2316,7 @@ function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, 
         {/* More drawer */}
         {showMore && (
           <div style={{padding:"10px 12px 4px",borderTop:"1px solid var(--border)",display:"flex",flexWrap:"wrap",gap:6}}>
-            {[["coaches","🏅 مدربين"],["analytics","📈 تحليلات"],["coachStats","📊 إحصائيات"],["playerAtt","📋 حضور اللاعبين"],["renewals","⚠️ تجديد"],["schedule","🗓️ جدول"],["editReqs", pendingReqsCount>0?`📋 طلبات (${pendingReqsCount})`:"📋 طلبات"],["monthlyReport","📄 تقرير مالي"],["events","🏆 فعاليات"],["calendar","📅 تقويم"],["messages","💬 رسائل"],["alerts","🔔 تنبيهات"],["leaderboard","🏅 ترتيب"],["reports","📊 تقارير"],["archive","🗂️ الأرشيف"],["logs","📋 سجل"],["season","🗓️ موسم"],["settings","⚙️ إعدادات"],["reset","🔄 إعادة"],["clubPDF","📄 تقرير PDF"],["seasonCompare","📊 مقارنة"]].map(([k,l])=>(
+            {[["reportCenter","📊 مركز التقارير"],["coaches","🏅 مدربين"],["analytics","📈 تحليلات"],["coachStats","📊 إحصائيات"],["playerAtt","📋 حضور اللاعبين"],["renewals","⚠️ تجديد"],["schedule","🗓️ جدول"],["editReqs", pendingReqsCount>0?`📋 طلبات (${pendingReqsCount})`:"📋 طلبات"],["monthlyReport","📄 تقرير مالي"],["events","🏆 فعاليات"],["calendar","📅 تقويم"],["messages","💬 رسائل"],["alerts","🔔 تنبيهات"],["leaderboard","🏅 ترتيب"],["reports","📊 تقارير"],["archive","🗂️ الأرشيف"],["logs","📋 سجل"],["season","🗓️ موسم"],["settings","⚙️ إعدادات"],["reset","🔄 إعادة"],["clubPDF","📄 تقرير PDF"],["seasonCompare","📊 مقارنة"]].map(([k,l])=>(
               <button key={k} onClick={()=>{setTab(k);setShowMore(false);}}
                 style={{padding:"7px 12px",borderRadius:20,border:"1px solid var(--border)",background:tab===k?"var(--accent)":"var(--surface2)",color:tab===k?"white":"var(--text)",fontSize:12,cursor:"pointer",fontFamily:"Tajawal,sans-serif",whiteSpace:"nowrap"}}>
                 {l}
@@ -2255,7 +2345,7 @@ function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, 
 
       {/* ─── Desktop tab bar (hidden on mobile by CSS) ─── */}
       <div className="tab-bar">
-        {[["dashboard", "🏠 الرئيسية"], ["reports", "📊 تقارير"], ["analytics", "📈 تحليلات"], ["players", "👥 لاعبين"], ["archive", "🗂️ الأرشيف"], ["coaches", "🏅 مدربين"], ["coachStats", "📊 إحصائيات المدربين"], ["playerAtt", "📋 حضور اللاعبين"], ["renewals", "⚠️ تجديد الاشتراك"], ["coachAtt", "📋 حضور المدربين"], ["schedule", "🗓️ جدول المدربين"], ["editReqs", pendingReqsCount > 0 ? `📋 طلبات (${pendingReqsCount}) 🔴` : "📋 طلبات"], ["payments", "💰 مالية"], ["monthlyReport", "📄 تقرير مالي"], ["events", "🏆 فعاليات"], ["calendar", "📅 تقويم"], ["messages", "💬 رسائل"], ["alerts", "🔔 تنبيهات"], ["leaderboard", "🏅 ترتيب"], ["logs", "📋 سجل"], ["reset", "🔄 إعادة"], ["season", "🗓️ إدارة الموسم"], ["settings", "⚙️ إعدادات"], ["clubPDF", "📄 تقرير PDF"], ["seasonCompare", "📊 مقارنة المواسم"]].map(([k, l]) => (
+        {[["dashboard", "🏠 الرئيسية"], ["reportCenter", "📊 مركز التقارير"], ["reports", "📊 تقارير"], ["analytics", "📈 تحليلات"], ["players", "👥 لاعبين"], ["archive", "🗂️ الأرشيف"], ["coaches", "🏅 مدربين"], ["coachStats", "📊 إحصائيات المدربين"], ["playerAtt", "📋 حضور اللاعبين"], ["renewals", "⚠️ تجديد الاشتراك"], ["coachAtt", "📋 حضور المدربين"], ["schedule", "🗓️ جدول المدربين"], ["editReqs", pendingReqsCount > 0 ? `📋 طلبات (${pendingReqsCount}) 🔴` : "📋 طلبات"], ["payments", "💰 مالية"], ["monthlyReport", "📄 تقرير مالي"], ["events", "🏆 فعاليات"], ["calendar", "📅 تقويم"], ["messages", "💬 رسائل"], ["alerts", "🔔 تنبيهات"], ["leaderboard", "🏅 ترتيب"], ["logs", "📋 سجل"], ["reset", "🔄 إعادة"], ["season", "🗓️ إدارة الموسم"], ["settings", "⚙️ إعدادات"], ["clubPDF", "📄 تقرير PDF"], ["seasonCompare", "📊 مقارنة المواسم"]].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`tab-item ${tab === k ? "active" : ""}`}>{l}</button>
         ))}
       </div>
@@ -2263,7 +2353,7 @@ function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, 
       {tab === "dashboard" && <TabContent tabKey="dashboard"><AdminMainDashboard coaches={coaches} players={players} attendance={attendance} payments={payments} events={events} playerDetails={playerDetails} trainingSettings={trainingSettings} coachAttendance={coachAttendance} /></TabContent>}
       {tab === "reports" && <AdminReports coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} />}
       {tab === "analytics" && <AdminAnalytics coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} events={events} coachAttendance={coachAttendance} />}
-      {tab === "analytics" && <AdminAnalytics coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} events={events} coachAttendance={coachAttendance} />}
+      {tab === "reportCenter" && <AdminReportCenter coaches={coaches} players={players} attendance={attendance} payments={payments} playerDetails={playerDetails} coachAttendance={coachAttendance} events={events} />}
       {tab === "players" && <AdminPlayers coaches={coaches} players={players} setPlayers={setPlayers} playerDetails={playerDetails} setPlayerDetails={setPlayerDetails} archivedPlayers={archivedPlayers} setArchivedPlayers={setArchivedPlayers} attendance={attendance} payments={payments} />}
       {tab === "archive" && <AdminArchive archivedPlayers={archivedPlayers} setArchivedPlayers={setArchivedPlayers} players={players} setPlayers={setPlayers} playerDetails={playerDetails} coaches={coaches} />}
       {tab === "coaches" && <AdminCoaches coaches={coaches} setCoaches={setCoaches} players={players} setPlayers={setPlayers} playerDetails={playerDetails} />}
@@ -2309,7 +2399,7 @@ function AdminClubPDFReport({ players, coaches, attendance, payments, playerDeta
   const monthlyRevenue = players.reduce((s, p) => {
     const pm = payments[p.id];
     if (pm?.month === currentMonth || (pm?.date && pm.date.startsWith(currentMonth.slice(0,7)))) {
-      const st = SUB_TYPES.find(t => t.label === playerDetails[p.id]?.subType);
+      const st = findSubType(playerDetails[p.id]?.subType);
       return s + (pm.amount || st?.price || 0);
     }
     return s;
@@ -2476,7 +2566,7 @@ function AdminSeasonCompare({ currentSeason, seasonsArchive, players, payments, 
     revenue: players.reduce((s,p) => {
       const pm = payments[p.id];
       if (!pm?.date) return s;
-      const st = SUB_TYPES.find(t=>t.label===players.find(pp=>pp.id===p.id)?.subType);
+      const st = findSubType(players.find(pp=>pp.id===p.id)?.subType);
       return s + (pm.amount || st?.price || 0);
     }, 0),
   };
@@ -2582,7 +2672,7 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
   const monthCollected = players.filter(p => getPaidThisMonth(p.id)).reduce((s,p) => {
     const pm = payments[p.id];
     const h = (pm?.history||[]).find(h=>h.date?.startsWith(currentMonth));
-    const st = SUB_TYPES.find(t=>t.label===playerDetails[p.id]?.subType);
+    const st = findSubType(playerDetails[p.id]?.subType);
     return s + (h?.amount || pm?.amount || st?.price || SUB_TYPES[SUB_TYPES.length-1].price);
   }, 0);
 
@@ -2641,19 +2731,6 @@ function AdminMainDashboard({ coaches, players, attendance, payments, events, pl
   return (
     <div style={{paddingBottom:4}}>
       {profilePlayer && <PlayerProfileModal player={profilePlayer} playerDetails={playerDetails} attendance={attendance} payments={payments} coaches={coaches} onClose={()=>setProfilePlayer(null)} />}
-      {birthdays.length > 0 && (
-        <div style={{background:"linear-gradient(135deg,rgba(255,195,0,0.15),rgba(255,140,0,0.08))",border:"1px solid rgba(255,195,0,0.4)",borderRadius:18,padding:"12px 16px",marginBottom:12,display:"flex",alignItems:"center",gap:12}}>
-          <span style={{fontSize:32}}>🎂</span>
-          <div style={{flex:1}}>
-            <div style={{fontWeight:800,color:"var(--yellow)",fontSize:13}}>عيد ميلاد سعيد!</div>
-            <div style={{fontSize:12,color:"var(--text)",marginTop:2}}>{birthdays.map(p=>p.name).join(" · ")}</div>
-          </div>
-          <button onClick={()=>{ const msg=birthdays.map(p=>`🎂 عيد ميلاد سعيد ${p.name}! 🎉`).join("\n"); shareWhatsApp(msg); }}
-            style={{background:"#25D366",border:"none",borderRadius:12,padding:"8px 14px",color:"white",fontWeight:700,fontSize:12,cursor:"pointer",fontFamily:"Tajawal,sans-serif",flexShrink:0}}>
-            واتساب 📤
-          </button>
-        </div>
-      )}
 
       <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10,marginBottom:12}}>
         <div style={{background:"linear-gradient(135deg,#0f2040,#1a3c6e)",borderRadius:20,padding:"16px",position:"relative",overflow:"hidden"}}>
@@ -2970,7 +3047,7 @@ function AdminAnalytics({ coaches, players, attendance, payments, playerDetails,
       const pm = payments[p.id];
       const h = (pm?.history||[]).find(h=>h.date?.startsWith(mKey));
       if (!h && !(pm?.date?.startsWith(mKey))) return s;
-      const st = SUB_TYPES.find(t=>t.label===playerDetails[p.id]?.subType);
+      const st = findSubType(playerDetails[p.id]?.subType);
       return s + (h?.amount || pm?.amount || st?.price || 0);
     }, 0);
     return { label: MONTHS_AR[d.getMonth()].slice(0,3), value: rev, color:"var(--yellow)" };
@@ -3065,6 +3142,306 @@ function AdminAnalytics({ coaches, players, attendance, payments, playerDetails,
 }
 
 // ─────────── Admin Reports ───────────
+// ═══════════════════════════ مركز التقارير الشامل ═══════════════════════════
+function AdminReportCenter({ coaches, players, attendance, payments, playerDetails, coachAttendance, events }) {
+  const now = new Date();
+  const MONTHS_AR = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+
+  const [reportType, setReportType] = useState("players"); // players | coaches | financial | full
+  const [dateFrom, setDateFrom] = useState(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-01`);
+  const [dateTo, setDateTo] = useState(getToday());
+  const [filterCoachId, setFilterCoachId] = useState("all");
+  const [showColumnPicker, setShowColumnPicker] = useState(false);
+
+  const activeCoaches = coaches.filter(c => !c.isAdmin && c.role !== "supervisor");
+
+  // ── تعريف كل الأعمدة الممكنة لكل نوع تقرير ──
+  const COLUMN_DEFS = {
+    players: [
+      { key: "name", label: "الاسم", default: true },
+      { key: "coach", label: "المدرب", default: true },
+      { key: "belt", label: "الحزام", default: true },
+      { key: "subType", label: "نوع الاشتراك", default: true },
+      { key: "subStatus", label: "حالة الاشتراك", default: true },
+      { key: "lastPayDate", label: "تاريخ آخر سداد", default: true },
+      { key: "attCount", label: "عدد أيام الحضور", default: true },
+      { key: "attRate", label: "نسبة الحضور", default: true },
+      { key: "regFee", label: "سداد القيد", default: false },
+      { key: "medical", label: "الكشف الطبي", default: false },
+      { key: "joinDate", label: "تاريخ الانضمام", default: false },
+      { key: "birthdate", label: "تاريخ الميلاد", default: false },
+      { key: "phone", label: "تليفون ولي الأمر", default: false },
+    ],
+    coaches: [
+      { key: "name", label: "اسم المدرب", default: true },
+      { key: "playersCount", label: "عدد اللاعبين", default: true },
+      { key: "activeCount", label: "لاعبين نشطين", default: true },
+      { key: "attRate", label: "نسبة حضور اللاعبين", default: true },
+      { key: "payRate", label: "نسبة السداد", default: true },
+      { key: "coachAttDays", label: "أيام حضور المدرب", default: true },
+      { key: "coachAttRate", label: "نسبة حضور المدرب", default: false },
+    ],
+    financial: [
+      { key: "name", label: "اسم اللاعب", default: true },
+      { key: "coach", label: "المدرب", default: true },
+      { key: "subType", label: "نوع الاشتراك", default: true },
+      { key: "expected", label: "المبلغ المطلوب", default: true },
+      { key: "status", label: "حالة السداد", default: true },
+      { key: "amountPaid", label: "المبلغ المسدد", default: true },
+      { key: "payDate", label: "تاريخ السداد", default: true },
+      { key: "regFeeAmount", label: "مبلغ القيد", default: false },
+    ],
+  };
+
+  const [selectedCols, setSelectedCols] = useState(() => {
+    const init = {};
+    Object.keys(COLUMN_DEFS).forEach(type => { init[type] = COLUMN_DEFS[type].filter(c=>c.default).map(c=>c.key); });
+    return init;
+  });
+
+  const toggleCol = (type, key) => {
+    setSelectedCols(prev => {
+      const cur = prev[type] || [];
+      const next = cur.includes(key) ? cur.filter(k=>k!==key) : [...cur, key];
+      return { ...prev, [type]: next };
+    });
+  };
+
+  const getSubPrice = (pId) => {
+    const st = findSubType(playerDetails[pId]?.subType);
+    return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price;
+  };
+
+  const inDateRange = (dateStr) => dateStr && dateStr >= dateFrom && dateStr <= dateTo;
+
+  // ── بناء بيانات كل نوع تقرير ──
+  const buildPlayersData = () => {
+    const filtered = players.filter(p => filterCoachId === "all" || String(p.coachId) === filterCoachId);
+    return filtered.map(p => {
+      const coach = coaches.find(c => c.id === p.coachId);
+      const pd = playerDetails[p.id] || {};
+      const sub = checkSubStatus(payments[p.id]?.date);
+      const att = getDetailedAttendance(p.id, p.coachId, attendance);
+      const row = {};
+      const cols = COLUMN_DEFS.players.filter(c => selectedCols.players.includes(c.key));
+      cols.forEach(c => {
+        switch(c.key) {
+          case "name": row[c.label] = p.name; break;
+          case "coach": row[c.label] = coach?.name || "—"; break;
+          case "belt": row[c.label] = pd.belt || "أبيض"; break;
+          case "subType": row[c.label] = findSubType(pd.subType)?.label || "—"; break;
+          case "subStatus": row[c.label] = sub.msg; break;
+          case "lastPayDate": row[c.label] = payments[p.id]?.date ? formatDate(payments[p.id].date) : "لم يسدد"; break;
+          case "attCount": row[c.label] = att.count; break;
+          case "attRate": row[c.label] = `${att.percentage}%`; break;
+          case "regFee": row[c.label] = pd.regFeePaid ? "مسدد" : "لم يسدد"; break;
+          case "medical": row[c.label] = pd.medicalCheckDone ? "تم" : "لم يتم"; break;
+          case "joinDate": row[c.label] = pd.joinDate ? formatDate(pd.joinDate) : "—"; break;
+          case "birthdate": row[c.label] = normalizeDateValue(pd.birthdate) ? formatDate(normalizeDateValue(pd.birthdate)) : "—"; break;
+          case "phone": row[c.label] = pd.phone || "—"; break;
+          default: break;
+        }
+      });
+      return row;
+    });
+  };
+
+  const buildCoachesData = () => {
+    return activeCoaches.filter(c => filterCoachId === "all" || String(c.id) === filterCoachId).map(c => {
+      const cp = players.filter(p => String(p.coachId) === String(c.id));
+      const activeP = cp.filter(p => checkSubStatus(payments[p.id]?.date).valid);
+      const keys = Object.keys(attendance).filter(k=>{const pk=parseAttKey(k);return pk&&String(pk.coachId)===String(c.id)&&inDateRange(pk.date);});
+      const totalSlots = cp.length * keys.length;
+      const presentSlots = keys.reduce((s,k)=>s+cp.filter(p=>attendance[k]?.[p.id]==="present").length,0);
+      const attRate = totalSlots ? Math.round((presentSlots/totalSlots)*100) : 0;
+      const paidCount = cp.filter(p=>checkSubStatus(payments[p.id]?.date).valid).length;
+      const payRate = cp.length ? Math.round((paidCount/cp.length)*100) : 0;
+      const coachDays = Object.keys(coachAttendance||{}).filter(d=>inDateRange(d));
+      const coachPresentDays = coachDays.filter(d=>coachAttendance[d]?.[c.id]==="present").length;
+      const coachTotalDays = coachDays.filter(d=>coachAttendance[d]?.[c.id]).length;
+      const coachAttRate = coachTotalDays ? Math.round((coachPresentDays/coachTotalDays)*100) : 0;
+
+      const row = {};
+      const cols = COLUMN_DEFS.coaches.filter(c2 => selectedCols.coaches.includes(c2.key));
+      cols.forEach(c2 => {
+        switch(c2.key) {
+          case "name": row[c2.label] = c.name; break;
+          case "playersCount": row[c2.label] = cp.length; break;
+          case "activeCount": row[c2.label] = activeP.length; break;
+          case "attRate": row[c2.label] = `${attRate}%`; break;
+          case "payRate": row[c2.label] = `${payRate}%`; break;
+          case "coachAttDays": row[c2.label] = `${coachPresentDays}/${coachTotalDays||"—"}`; break;
+          case "coachAttRate": row[c2.label] = `${coachAttRate}%`; break;
+          default: break;
+        }
+      });
+      return row;
+    });
+  };
+
+  const buildFinancialData = () => {
+    const filtered = players.filter(p => filterCoachId === "all" || String(p.coachId) === filterCoachId);
+    return filtered.map(p => {
+      const coach = coaches.find(c => c.id === p.coachId);
+      const pd = playerDetails[p.id] || {};
+      const pm = payments[p.id];
+      const expected = getSubPrice(p.id);
+      const paidInRange = (pm?.history||[]).find(h => inDateRange(h.date)) || (pm?.paid && inDateRange(pm.date) ? pm : null);
+      const row = {};
+      const cols = COLUMN_DEFS.financial.filter(c => selectedCols.financial.includes(c.key));
+      cols.forEach(c => {
+        switch(c.key) {
+          case "name": row[c.label] = p.name; break;
+          case "coach": row[c.label] = coach?.name || "—"; break;
+          case "subType": row[c.label] = findSubType(pd.subType)?.label || "—"; break;
+          case "expected": row[c.label] = `${expected} جنيه`; break;
+          case "status": row[c.label] = paidInRange ? "✅ مسدد" : "❌ لم يسدد"; break;
+          case "amountPaid": row[c.label] = paidInRange ? `${paidInRange.amount || expected} جنيه` : "0 جنيه"; break;
+          case "payDate": row[c.label] = paidInRange?.date ? formatDate(paidInRange.date) : "—"; break;
+          case "regFeeAmount": row[c.label] = pd.regFeePaid ? `${pd.regFeeAmount||0} جنيه` : "لم يسدد"; break;
+          default: break;
+        }
+      });
+      return row;
+    });
+  };
+
+  const getReportData = () => {
+    if (reportType === "players") return buildPlayersData();
+    if (reportType === "coaches") return buildCoachesData();
+    if (reportType === "financial") return buildFinancialData();
+    return [];
+  };
+
+  const getReportTitle = () => ({
+    players: "تقرير اللاعبين",
+    coaches: "تقرير المدربين",
+    financial: "التقرير المالي",
+  }[reportType]);
+
+  // ── تصدير Excel ──
+  const exportToExcel = () => {
+    const data = getReportData();
+    if (!data.length) return showToast("لا يوجد بيانات لتصديرها", "error");
+    if (!window.XLSX) return showToast("جاري تحميل مكتبة الإكسل...", "info");
+    const ws = window.XLSX.utils.json_to_sheet(data);
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, getReportTitle());
+    window.XLSX.writeFile(wb, `${getReportTitle()}_${getToday()}.xlsx`);
+    showToast("✅ تم تصدير Excel بنجاح", "success");
+  };
+
+  // ── تصدير / طباعة PDF ──
+  const exportToPDF = () => {
+    const data = getReportData();
+    if (!data.length) return showToast("لا يوجد بيانات لتصديرها", "error");
+    const cols = Object.keys(data[0]);
+    const coachLabel = filterCoachId === "all" ? "كل المدربين" : coaches.find(c=>String(c.id)===filterCoachId)?.name || "";
+    const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8">
+    <title>${getReportTitle()}</title>
+    <style>
+      * { margin:0; padding:0; box-sizing:border-box; }
+      body { font-family:'Segoe UI',Tahoma,sans-serif; padding:24px; direction:rtl; color:#1a2540; }
+      h1 { color:#1a3c6e; border-bottom:3px solid #c9a84c; padding-bottom:10px; margin-bottom:6px; font-size:22px; }
+      .meta { color:#666; font-size:12px; margin-bottom:20px; }
+      table { width:100%; border-collapse:collapse; font-size:12px; }
+      th { background:#1a3c6e; color:#fff; padding:9px 8px; text-align:right; }
+      tr:nth-child(even) td { background:#f0f4f8; }
+      td { padding:8px; border-bottom:1px solid #d0d8e8; }
+      .footer { text-align:center; color:#aaa; font-size:10px; margin-top:24px; padding-top:10px; border-top:1px solid #eee; }
+      @media print { body { padding:10px; } }
+    </style></head><body>
+    <h1>🥋 ${getReportTitle()}</h1>
+    <div class="meta">المدرب: ${coachLabel} — من ${formatDate(dateFrom)} إلى ${formatDate(dateTo)} — تاريخ الطباعة: ${new Date().toLocaleDateString("ar-EG")}</div>
+    <table>
+      <tr>${cols.map(c=>`<th>${c}</th>`).join("")}</tr>
+      ${data.map(r=>`<tr>${cols.map(c=>`<td>${r[c]}</td>`).join("")}</tr>`).join("")}
+    </table>
+    <div class="footer">نظام إدارة النادي — تم إنشاء هذا التقرير تلقائياً</div>
+    </body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { showToast("السماح بالنوافذ المنبثقة مطلوب", "error"); return; }
+    w.document.write(html); w.document.close();
+    setTimeout(() => w.print(), 500);
+  };
+
+  const currentCols = COLUMN_DEFS[reportType] || [];
+  const dataCount = getReportData().length;
+
+  return (
+    <div style={{ paddingBottom: 4 }}>
+      <div className="section-title">📊 مركز التقارير</div>
+
+      {/* نوع التقرير */}
+      <div style={{ display: "flex", gap: 6, marginBottom: 12, overflowX: "auto", paddingBottom: 4 }}>
+        {[["players","👥 لاعبين"],["coaches","🥋 مدربين"],["financial","💰 مالي"]].map(([k,l]) => (
+          <button key={k} onClick={() => setReportType(k)}
+            style={{ flexShrink:0, padding:"8px 16px", borderRadius:20, border:"none",
+              background: reportType===k ? "linear-gradient(135deg,#c9a84c,#a07830)" : "var(--surface2)",
+              color: reportType===k ? "white" : "var(--muted2)", fontWeight:700, fontSize:13,
+              cursor:"pointer", fontFamily:"Tajawal,sans-serif" }}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      {/* الفلاتر */}
+      <div style={{ background:"var(--surface)", border:"1px solid var(--border)", borderRadius:18, padding:"14px 16px", marginBottom:12 }}>
+        <div style={{ fontWeight:800, fontSize:13, marginBottom:10 }}>⚙️ فلاتر التقرير</div>
+        <div className="grid-2" style={{ marginBottom: 8 }}>
+          <div>
+            <label style={{ fontSize:11, color:"var(--muted)", display:"block", marginBottom:4 }}>من تاريخ</label>
+            <input type="date" className="input-field" style={{ marginBottom:0 }} value={dateFrom} onChange={e=>setDateFrom(e.target.value)} />
+          </div>
+          <div>
+            <label style={{ fontSize:11, color:"var(--muted)", display:"block", marginBottom:4 }}>إلى تاريخ</label>
+            <input type="date" className="input-field" style={{ marginBottom:0 }} value={dateTo} onChange={e=>setDateTo(e.target.value)} />
+          </div>
+        </div>
+        <label style={{ fontSize:11, color:"var(--muted)", display:"block", marginBottom:4 }}>المدرب</label>
+        <select className="input-field" style={{ marginBottom:0 }} value={filterCoachId} onChange={e=>setFilterCoachId(e.target.value)}>
+          <option value="all">🥋 كل المدربين</option>
+          {activeCoaches.map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+        </select>
+      </div>
+
+      {/* اختيار الأعمدة */}
+      <button onClick={()=>setShowColumnPicker(!showColumnPicker)}
+        style={{ display:"flex", alignItems:"center", justifyContent:"space-between", width:"100%",
+          background:"var(--surface2)", border:"1px solid var(--border)", borderRadius:12, padding:"10px 14px",
+          marginBottom:10, cursor:"pointer", fontFamily:"Tajawal,sans-serif" }}>
+        <span style={{ fontSize:13, fontWeight:700 }}>📋 اختيار الأعمدة ({selectedCols[reportType]?.length || 0}/{currentCols.length})</span>
+        <span style={{ fontSize:12, color:"var(--muted)" }}>{showColumnPicker ? "▲" : "▼"}</span>
+      </button>
+      {showColumnPicker && (
+        <div className="card" style={{ marginBottom:12 }}>
+          {currentCols.map(col => (
+            <div key={col.key} onClick={()=>toggleCol(reportType, col.key)}
+              style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 4px", cursor:"pointer", borderBottom:"1px solid var(--border)" }}>
+              <div className={`checkbox-custom ${selectedCols[reportType]?.includes(col.key) ? "checked" : ""}`}>
+                {selectedCols[reportType]?.includes(col.key) && <span style={{ color:"white", fontSize:12 }}>✓</span>}
+              </div>
+              <span style={{ fontSize:13 }}>{col.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* معاينة سريعة */}
+      <div style={{ background:"rgba(30,111,191,0.08)", border:"1px solid rgba(30,111,191,0.25)", borderRadius:14, padding:"10px 14px", marginBottom:12, display:"flex", alignItems:"center", gap:10 }}>
+        <span style={{ fontSize:18 }}>📄</span>
+        <span style={{ fontSize:13, color:"var(--accent2)", fontWeight:700 }}>{dataCount} سجل جاهز للتصدير</span>
+      </div>
+
+      {/* أزرار التصدير */}
+      <div style={{ display:"flex", gap:8 }}>
+        <button onClick={exportToPDF} className="btn btn-ghost" style={{ flex:1 }}>🖨️ حفظ PDF</button>
+        <button onClick={exportToExcel} className="btn btn-blue" style={{ flex:1 }}>📊 حفظ Excel</button>
+      </div>
+    </div>
+  );
+}
+
 function AdminReports({ coaches, players, attendance, payments, playerDetails }) {
   const [search, setSearch] = useState("");
   const [coachFilter, setCoachFilter] = useState("all");
@@ -3086,6 +3463,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
         "نسبة الحضور": `${att.percentage}%`,
         "تاريخ آخر سداد": payments[p.id]?.date || "لم يسدد",
         "سداد القيد": pd.regFeePaid ? "مسدد" : "لم يسدد",
+        "الكشف الطبي": pd.medicalCheckDone ? "تم" : "لم يتم",
         "قيد الاختبار": pd.examRegistered ? "نعم" : "لا",
         "اسم الفعالية": pd.eventName || "---",
         "تاريخ الميلاد": (() => { const nd = normalizeDateValue(pd.birthdate); return nd ? formatDate(nd) : "---"; })(),
@@ -3133,7 +3511,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
               return `🥋 ${c.name}: ${cp.length} لاعب (${active} نشط)`;
             }),
             "━━━━━━━━━━━━━━━",
-            `💰 الإيرادات: ${activeP.reduce((sum, p) => { const st = SUB_TYPES.find(s => s.label === (playerDetails[p.id]?.subType)); return sum + (st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price); }, 0)} جنيه`,
+            `💰 الإيرادات: ${activeP.reduce((sum, p) => { const st = findSubType(playerDetails[p.id]?.subType); return sum + (st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price); }, 0)} جنيه`,
           ].join("\n");
           shareWhatsApp(lines);
         }} className="btn btn-primary" style={{ flex: 1 }}>📤 واتساب</button>
@@ -3172,6 +3550,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
                   {pd.examRegistered && <span className="badge badge-yellow">🎓 مسجل بفعالية</span>}
                   {pd.examResult && pd.examResult !== "لم يمتحن" && <span className={`badge ${pd.examResult === "نجح ✅" ? "badge-green" : "badge-red"}`}>{pd.examResult}</span>}
                   <span className={`badge ${pd.regFeePaid ? "badge-green" : "badge-red"}`}>🏷 القيد: {pd.regFeePaid ? "مسدد" : "لم يسدد"}</span>
+                  <span className={`badge ${pd.medicalCheckDone ? "badge-green" : "badge-red"}`}>⚕️ الكشف: {pd.medicalCheckDone ? "تم" : "لم يتم"}</span>
                   {pd.medical && <span style={{ fontSize: 10, color: "var(--red)", fontWeight: 700 }}>⚕️ {pd.medical}</span>}
                 </div>
                 {pd.eventName && <div style={{ fontSize: 11, color: "var(--accent2)", marginTop: 2 }}>🏆 {pd.eventName}</div>}
@@ -3450,7 +3829,7 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
                 {unpaid.map(p => (
                   <div key={p.id} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: "1px solid var(--border)", fontSize: 13 }}>
                     <span style={{ fontWeight: 700 }}>{p.name}</span>
-                    <span style={{ color: "var(--red)" }}>{SUB_TYPES.find(s=>s.label===(playerDetails[p.id]?.subType))?.price||SUB_TYPES[SUB_TYPES.length-1].price} جنيه</span>
+                    <span style={{ color: "var(--red)" }}>{getSubTypePrice(playerDetails[p.id]?.subType)} جنيه</span>
                   </div>
                 ))}
               </div>
@@ -4263,10 +4642,39 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
 
   const advFilterActive = filterBelt!=="all" || filterSub!=="all" || filterAttMin>0;
 
+  // كشف اللاعبين اللي عندهم subType مش مطابق لأي نوع اشتراك رسمي (بسبب فرق إملائي أو استيراد قديم)
+  const brokenSubTypePlayers = players.filter(p => {
+    const val = playerDetails[p.id]?.subType;
+    if (!val) return false; // فاضي مش مشكلة، هياخد fallback عادي
+    return !findSubType(val); // موجود بس مش مطابق لحاجة رسمية
+  });
+
+  const repairSubTypes = () => {
+    const updated = { ...playerDetails };
+    brokenSubTypePlayers.forEach(p => {
+      updated[p.id] = { ...updated[p.id], subType: SUB_TYPES[SUB_TYPES.length-1].label };
+    });
+    setPlayerDetails(updated);
+    showToast(`✅ تم إصلاح نوع الاشتراك لـ ${brokenSubTypePlayers.length} لاعب`, "success");
+  };
+
   return (
     <div>
       {profilePlayer && <PlayerProfileModal player={profilePlayer} playerDetails={playerDetails} attendance={attendance} payments={payments} coaches={coaches} onClose={()=>setProfilePlayer(null)} />}
       <ConfirmModal open={!!confirm} msg={confirm?.msg} onConfirm={() => { confirm?.fn(); setConfirm(null); }} onCancel={() => setConfirm(null)} />
+
+      {/* تنبيه إصلاح أنواع الاشتراك المكسورة */}
+      {brokenSubTypePlayers.length > 0 && (
+        <div style={{ background: "rgba(255,69,96,0.08)", border: "1px solid rgba(255,69,96,0.3)", borderRadius: 14, padding: "12px 14px", marginBottom: 10, display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 20 }}>⚠️</span>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--red)" }}>{brokenSubTypePlayers.length} لاعب عندهم نوع اشتراك غير معروف</div>
+            <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>ده بيخلي السعر يظهر غلط في التنبيهات — اضغط للإصلاح التلقائي</div>
+          </div>
+          <button onClick={() => setConfirm({ msg: `هيتم تصحيح نوع الاشتراك لـ ${brokenSubTypePlayers.length} لاعب إلى "${SUB_TYPES[SUB_TYPES.length-1].label}"، وبعدين تقدر تعدل كل لاعب لنوعه الصح من صفحته. متأكد؟`, fn: repairSubTypes })}
+            className="btn btn-sm" style={{ background: "var(--red)", color: "white", flexShrink: 0 }}>🔧 إصلاح</button>
+        </div>
+      )}
 
       <AdminAddPlayerForm coaches={coaches} players={players} setPlayers={setPlayers} playerDetails={playerDetails} setPlayerDetails={setPlayerDetails} />
 
@@ -4382,7 +4790,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               "المدرب": coach?.name || "",
               "الفرقة": teamName,
               "الحزام": pd.belt || "أبيض",
-              "نوع الاشتراك": pd.subType || "ابيض حتي بني 2",
+              "نوع الاشتراك": findSubType(pd.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label,
               "تاريخ الميلاد": normalizeDateValue(pd.birthdate) || "",
               "السن": age,
               "تاريخ الانضمام": pd.joinDate || "",
@@ -4391,6 +4799,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               "تليفون ولي الأمر": pd.phone || "",
               "ملاحظة طبية": pd.medical || "",
               "سداد القيد": pd.regFeePaid ? "نعم" : "لا",
+              "الكشف الطبي": pd.medicalCheckDone ? "نعم" : "لا",
             };
           });
           const ws = window.XLSX.utils.json_to_sheet(data);
@@ -4410,7 +4819,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
             return teams.map(tm => `${c.name} (${tm.name})`).join(" / ");
           }).join(" | ");
           const beltList = ["أبيض","أصفر","برتقالي","أخضر","أزرق","بني","أسود"].join(" | ");
-          const subList = ["ابيض حتي بني 2","شهري","ربع سنوي","نصف سنوي","سنوي"].join(" | ");
+          const subList = SUB_TYPES.map(s=>s.label).join(" | ");
           const template = [
             {
               "الاسم": "اسم اللاعب كاملاً",
@@ -4425,6 +4834,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
               "تليفون ولي الأمر": "01xxxxxxxxx",
               "ملاحظة طبية": "أي ملاحظة طبية / فراغ لو مفيش",
               "سداد القيد": "نعم أو لا",
+              "الكشف الطبي": "نعم أو لا",
             },
             ...coaches.filter(c => !c.isAdmin).flatMap(c => {
               const teams = getCoachTeams(c);
@@ -4441,6 +4851,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 "تليفون ولي الأمر": "01000000000",
                 "ملاحظة طبية": "",
                 "سداد القيد": "لا",
+                "الكشف الطبي": "لا",
               }));
             })
           ];
@@ -4497,7 +4908,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 newPlayers.push({ id: newId, name, coachId: coach.id });
                 newDetails[newId] = {
                   belt:       String(row["الحزام"] || "أبيض").trim(),
-                  subType:    String(row["نوع الاشتراك"] || "ابيض حتي بني 2").trim(),
+                  subType:    findSubType(row["نوع الاشتراك"])?.label || SUB_TYPES[SUB_TYPES.length-1].label,
                   birthdate:  normalizeDateValue(row["تاريخ الميلاد"]),
                   joinDate:   normalizeDateValue(row["تاريخ الانضمام"]) || getToday(),
                   weight:     String(row["الوزن (كجم)"] || "").trim(),
@@ -4505,6 +4916,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                   phone:      String(row["تليفون ولي الأمر"] || "").trim(),
                   medical:    String(row["ملاحظة طبية"] || "").trim(),
                   regFeePaid: String(row["سداد القيد"] || "").trim() === "نعم",
+                  medicalCheckDone: String(row["الكشف الطبي"] || "").trim() === "نعم",
                   teamId:     team?.id,
                 };
                 added++;
@@ -4551,7 +4963,7 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                   <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                     <span>{coach?.name || "---"}</span>
                     {(() => { const lastBelt = pd.beltHistory?.[pd.beltHistory?.length - 1]; const beltDate = lastBelt?.date || pd.joinDate; return beltDate ? <span>· حزام منذ: {formatDate(beltDate)}</span> : null; })()}
-                    {pd.subType && (() => { const st = SUB_TYPES.find(s => s.label === pd.subType); return st ? <span style={{ color: st.color, fontWeight: 700, fontSize: 11 }}>{st.icon} {st.price} جنيه</span> : null; })()}
+                    {pd.subType && (() => { const st = findSubType(pd.subType); return st ? <span style={{ color: st.color, fontWeight: 700, fontSize: 11 }}>{st.icon} {st.price} جنيه</span> : null; })()}
                     <span className={`badge ${pd.regFeePaid ? "badge-green" : "badge-red"}`} style={{ fontSize: 10 }}>🏷 {pd.regFeePaid ? "قيد مسدد" : "قيد غير مسدد"}</span>
                     {pd.birthdate && (() => { const ndate = normalizeDateValue(pd.birthdate); const bd = ndate ? new Date(ndate) : new Date(); const today = new Date(); const isToday = bd.getDate() === today.getDate() && bd.getMonth() === today.getMonth(); return <span style={{ fontSize: 10, color: isToday ? "var(--yellow)" : "var(--muted)" }}>{isToday ? "🎂 عيد ميلاده النهارده!" : formatDate(ndate)}</span>; })()}
                     {pd.phone && <span style={{ fontSize: 11, color: "var(--accent2)" }}>📞 {pd.phone}</span>}
@@ -4563,12 +4975,42 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                 {!transferMode && !copyMode && <>
                   <button onClick={() => setProfilePlayer(p)} className="btn btn-ghost btn-xs" title="عرض الملف الكامل">👤</button>
                   <button onClick={() => setEditId(isEdit ? null : p.id)} className="btn btn-ghost btn-xs">✏️</button>
-                  <button onClick={() => setConfirm({ msg: `أرشفة اللاعب "${p.name}"؟ يمكن إرجاعه لاحقاً من الأرشيف`, fn: () => { const archived = { id: p.id, name: p.name, coachId: p.coachId, archivedDate: getToday() }; setArchivedPlayers([archived, ...(archivedPlayers||[])]); setPlayers(players.filter(x => x.id !== p.id)); showToast(`تم أرشفة ${p.name} 🗂️`, "info"); } })} className="btn btn-xs" style={{ background: "rgba(255,165,0,0.15)", color: "var(--yellow)", border: "1px solid rgba(255,165,0,0.3)", fontSize: 11 }}>🗂️</button>
+                  <button onClick={() => setConfirm({ msg: `أرشفة اللاعب "${p.name}"؟ يمكن إرجاعه لاحقاً من الأرشيف`, fn: () => {
+                    const archived = { id: p.id, name: p.name, coachId: p.coachId, archivedDate: getToday() };
+                    setPlayers(players.filter(x => x.id !== p.id));
+                    setArchivedPlayers([archived, ...(archivedPlayers||[])]);
+                    showUndoToast(`تم أرشفة ${p.name} 🗂️`, () => {}, 5000);
+                  } })} className="btn btn-xs" style={{ background: "rgba(255,165,0,0.15)", color: "var(--yellow)", border: "1px solid rgba(255,165,0,0.3)", fontSize: 11 }}>🗂️</button>
+                  <button onClick={() => setConfirm({ msg: `حذف اللاعب "${p.name}" نهائياً؟ لن يذهب للأرشيف — سيُحذف كل بياناته (الحضور، السداد، الملف الشخصي) نهائياً`, fn: () => {
+                    showUndoToast(`🗑️ سيتم حذف ${p.name} نهائياً`, () => {
+                      setPlayers(prevPlayers => prevPlayers.filter(x => x.id !== p.id));
+                      setPlayerDetails(prevDetails => { const updated = { ...prevDetails }; delete updated[p.id]; return updated; });
+                    }, 5000);
+                  } })} className="btn btn-xs" style={{ background: "rgba(255,69,96,0.15)", color: "var(--red)", border: "1px solid rgba(255,69,96,0.3)", fontSize: 11 }} title="حذف نهائي بدون أرشفة">🗑️</button>
                 </>}
               </div>
             </div>
             {isEdit && (
               <div style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+                {/* اسم اللاعب والمدرب */}
+                <div className="grid-2" style={{ marginBottom: 10 }}>
+                  <div>
+                    <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>👤 اسم اللاعب</label>
+                    <input className="input-field" style={{ marginBottom: 0 }} value={p.name}
+                      onChange={e => setPlayers(players.map(x => x.id === p.id ? { ...x, name: e.target.value } : x))} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>🥋 المدرب</label>
+                    <select className="input-field" style={{ marginBottom: 0 }} value={String(p.coachId)}
+                      onChange={e => {
+                        const newCoachId = e.target.value;
+                        setPlayers(players.map(x => x.id === p.id ? { ...x, coachId: newCoachId } : x));
+                        showToast(`تم نقل ${p.name} لمدرب جديد ✅`, "success");
+                      }}>
+                      {coaches.filter(c => !c.isAdmin).map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+                    </select>
+                  </div>
+                </div>
                 <div className="grid-2">
                   <div>
                     <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>الحزام</label>
@@ -4677,17 +5119,39 @@ function AdminPlayers({ coaches, players, setPlayers, playerDetails, setPlayerDe
                     <div style={{ fontSize: 11, color: "var(--accent)", marginTop: 4, fontWeight: 700 }}>💰 {pd.regFeeAmount} جنيه</div>
                   )}
                 </div>
+                {/* الكشف الطبي */}
+                <div style={{ background: "var(--surface2)", borderRadius: 12, padding: "10px 14px", marginBottom: 10, border: `1px solid ${pd.medicalCheckDone ? "var(--accent)" : "var(--border)"}` }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div className={`checkbox-custom ${pd.medicalCheckDone ? "checked" : ""}`}
+                        onClick={() => {
+                          const nowDone = !pd.medicalCheckDone;
+                          setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, medicalCheckDone: nowDone, medicalCheckDate: nowDone ? getToday() : null } });
+                          showToast(nowDone ? `تم تسجيل الكشف الطبي لـ ${p.name} ✅` : `تم إلغاء الكشف الطبي لـ ${p.name}`, nowDone ? "success" : "info");
+                        }}>
+                        {pd.medicalCheckDone && <span style={{ color: "white", fontSize: 13 }}>✓</span>}
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>الكشف الطبي</div>
+                        <div style={{ fontSize: 11, color: "var(--muted)" }}>{pd.medicalCheckDate ? `تم: ${formatDate(pd.medicalCheckDate)}` : "الكشف الطبي الموسمي"}</div>
+                      </div>
+                    </div>
+                    <span className={`badge ${pd.medicalCheckDone ? "badge-green" : "badge-red"}`}>
+                      {pd.medicalCheckDone ? "تم ✅" : "لم يتم"}
+                    </span>
+                  </div>
+                </div>
                 {/* نوع الاشتراك */}
                 <div>
                   <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>نوع الاشتراك</label>
-                  <select className="input-field" value={pd.subType || "ابيض حتي بني 2"} onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, subType: e.target.value } })}>
+                  <select className="input-field" value={findSubType(pd.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label} onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, subType: e.target.value } })}>
                     {SUB_TYPES.map(s => <option key={s.label} value={s.label}>{s.icon} {s.label} - {s.price} جنيه</option>)}
                   </select>
                 </div>
                 {/* تاريخ الميلاد */}
                 <div>
                   <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>🎂 تاريخ الميلاد</label>
-                  <input type="date" className="input-field" value={normalizeDateValue(pd.birthdate) || ""} onChange={e => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, birthdate: e.target.value } })} />
+                  <BirthdateInput value={pd.birthdate} onChange={val => setPlayerDetails({ ...playerDetails, [p.id]: { ...pd, birthdate: val } })} />
                 </div>
                 {/* تليفون ولي الأمر */}
                 <div>
@@ -4761,7 +5225,7 @@ function AdminPayments({ players, payments, setPayments, playerDetails = {}, coa
   };
 
   const getSubPrice = (pId) => {
-    const st = SUB_TYPES.find(s => s.label === playerDetails[pId]?.subType);
+    const st = findSubType(playerDetails[pId]?.subType);
     return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price;
   };
 
@@ -4795,9 +5259,63 @@ function AdminPayments({ players, payments, setPayments, playerDetails = {}, coa
     showToast(`✅ تم تسجيل سداد ${players.find(p=>p.id===pId)?.name} — ${price} جنيه`, "success");
     setReceiptNo("");
     setReceiptImgTemp(prev => { const c = { ...prev }; delete c[pId]; return c; });
+    setTimeout(() => printPaymentReceipt(pId, newEntry), 400);
   };
 
-  // إلغاء سداد الشهر المختار للاعب
+  // طباعة إيصال سداد PDF
+  const printPaymentReceipt = (pId, entry) => {
+    const player = players.find(p => p.id === pId);
+    const coach = coaches.find(c => c.id === player?.coachId);
+    const amount = entry?.amount || getSubPrice(pId);
+    const date = entry?.date || payDate;
+    const receiptNumber = entry?.receiptNo || `${pId}-${date.replace(/-/g,"")}`;
+    const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8">
+    <title>إيصال سداد — ${player?.name || ""}</title>
+    <style>
+      * { margin:0; padding:0; box-sizing:border-box; }
+      body { font-family:'Segoe UI',Tahoma,sans-serif; background:#fff; color:#111; padding:0; direction:rtl; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+      .receipt { width:380px; border:2px solid #1a3c6e; border-radius:16px; padding:24px; }
+      .header { text-align:center; border-bottom:2px dashed #c9a84c; padding-bottom:16px; margin-bottom:16px; }
+      .header h1 { font-size:20px; color:#1a3c6e; margin-bottom:4px; }
+      .header p { font-size:11px; color:#888; }
+      .receipt-no { text-align:center; font-size:11px; color:#aaa; margin-bottom:16px; }
+      .row { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid #eee; font-size:13px; }
+      .row span:first-child { color:#666; }
+      .row span:last-child { font-weight:700; }
+      .amount-box { background:#f0f4ff; border-radius:12px; padding:16px; text-align:center; margin:16px 0; }
+      .amount-box .lbl { font-size:11px; color:#666; margin-bottom:4px; }
+      .amount-box .val { font-size:32px; font-weight:900; color:#1a3c6e; }
+      .footer { text-align:center; margin-top:20px; padding-top:12px; border-top:2px dashed #c9a84c; font-size:10px; color:#aaa; }
+      .stamp { text-align:center; margin-top:10px; font-size:12px; color:#0a7c52; font-weight:700; }
+      @media print { body { min-height:auto; } }
+    </style></head><body>
+    <div class="receipt">
+      <div class="header">
+        <h1>🥋 نادي 6 أكتوبر</h1>
+        <p>إيصال سداد اشتراك</p>
+      </div>
+      <div class="receipt-no">رقم الإيصال: ${receiptNumber}</div>
+      <div class="row"><span>اسم اللاعب</span><span>${player?.name || "—"}</span></div>
+      <div class="row"><span>المدرب</span><span>${coach?.name || "—"}</span></div>
+      <div class="row"><span>الشهر</span><span>${MONTHS_AR[mo-1]} ${yr}</span></div>
+      <div class="row"><span>تاريخ السداد</span><span>${formatDate(date)}</span></div>
+      <div class="row"><span>استلمها</span><span>${entry?.by || "الأدمن"}</span></div>
+      <div class="amount-box">
+        <div class="lbl">المبلغ المسدد</div>
+        <div class="val">${amount} جنيه</div>
+      </div>
+      <div class="stamp">✅ تم السداد بنجاح</div>
+      <div class="footer">تم إصدار هذا الإيصال إلكترونياً — ${new Date().toLocaleString("ar-EG")}</div>
+    </div>
+    </body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { showToast("السماح بالنوافذ المنبثقة مطلوب", "error"); return; }
+    w.document.write(html);
+    w.document.close();
+    setTimeout(() => w.print(), 500);
+  };
+
+
   const cancelPaymentForMonth = (pId) => {
     const pm = payments[pId];
     if (!pm) return;
@@ -4921,7 +5439,7 @@ function AdminPayments({ players, payments, setPayments, playerDetails = {}, coa
                 </div>
                 <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3, display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <span>🥋 {coach?.name || "—"}</span>
-                  <span style={{ color: "var(--accent2)", fontWeight: 700 }}>{pd.subType || "ابيض حتي بني 2"} · {price} جنيه</span>
+                  <span style={{ color: "var(--accent2)", fontWeight: 700 }}>{findSubType(pd.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label} · {price} جنيه</span>
                 </div>
 
                 {paid && (
@@ -4972,7 +5490,10 @@ function AdminPayments({ players, payments, setPayments, playerDetails = {}, coa
               {/* أزرار التسجيل / الإلغاء */}
               <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "stretch" }}>
                 {paid ? (
-                  <button onClick={() => cancelPaymentForMonth(p.id)} className="btn btn-sm btn-ghost" style={{ color: "var(--red)", whiteSpace: "nowrap" }}>↩️ إلغاء</button>
+                  <>
+                    <button onClick={() => printPaymentReceipt(p.id, getPaidInMonth(p.id))} className="btn btn-sm btn-ghost" style={{ color: "var(--accent2)", whiteSpace: "nowrap" }}>🖨️ إيصال</button>
+                    <button onClick={() => cancelPaymentForMonth(p.id)} className="btn btn-sm btn-ghost" style={{ color: "var(--red)", whiteSpace: "nowrap" }}>↩️ إلغاء</button>
+                  </>
                 ) : (
                   <button onClick={() => registerPayment(p.id)} className="btn btn-sm btn-primary" style={{ whiteSpace: "nowrap" }}>💰 تسجيل سداد</button>
                 )}
@@ -5106,7 +5627,7 @@ function AdminRenewalAlerts({ players, payments, playerDetails, coaches }) {
   const renewNext  = players.filter(p => isPaidMonth(p.id, curKey) && !isPaidMonth(p.id, nextKey));
 
   const getCoach = (coachId) => coaches.find(c => c.id === coachId)?.name || "—";
-  const getPrice = (pId) => { const st = SUB_TYPES.find(s => s.label === playerDetails[pId]?.subType); return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price; };
+  const getPrice = (pId) => { const st = findSubType(playerDetails[pId]?.subType); return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price; };
 
   return (
     <div>
@@ -5124,7 +5645,7 @@ function AdminRenewalAlerts({ players, payments, playerDetails, coaches }) {
             <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: "1px solid var(--border)" }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {playerDetails[p.id]?.subType || "ابيض حتي بني 2"}</div>
+                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {findSubType(playerDetails[p.id]?.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label}</div>
               </div>
               <span style={{ color: "var(--red)", fontWeight: 800, fontSize: 13 }}>{getPrice(p.id)} جنيه</span>
             </div>
@@ -5144,7 +5665,7 @@ function AdminRenewalAlerts({ players, payments, playerDetails, coaches }) {
             <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: "1px solid var(--border)" }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {playerDetails[p.id]?.subType || "ابيض حتي بني 2"}</div>
+                <div style={{ fontSize: 11, color: "var(--muted)" }}>🥋 {getCoach(p.coachId)} · {findSubType(playerDetails[p.id]?.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label}</div>
               </div>
               <span style={{ color: "var(--yellow)", fontWeight: 800, fontSize: 13 }}>{getPrice(p.id)} جنيه</span>
             </div>
@@ -5384,14 +5905,19 @@ function AdminArchive({ archivedPlayers, setArchivedPlayers, players, setPlayers
   };
 
   const deletePermanent = (p) => {
-    setArchivedPlayers((archivedPlayers || []).filter(a => a.id !== p.id));
-    showToast(`🗑️ تم حذف ${p.name} نهائياً`, "info");
+    const snapshot = archivedPlayers || [];
+    showUndoToast(`🗑️ سيتم حذف ${p.name} نهائياً خلال 5 ثواني`, () => {
+      setArchivedPlayers(prev => (prev || []).filter(a => a.id !== p.id));
+    });
+    // نخفيه بصرياً فوراً بدون حذف فعلي (اختياري: نسيبه ظاهر لحد ما ينفذ الحذف)
   };
 
   const deleteAll = () => {
-    setArchivedPlayers([]);
+    const count = (archivedPlayers || []).length;
     setConfirmClearAll(false);
-    showToast("🗑️ تم حذف كل الأرشيف نهائياً", "info");
+    showUndoToast(`🗑️ سيتم حذف كل الأرشيف (${count} لاعب) خلال 5 ثواني`, () => {
+      setArchivedPlayers([]);
+    });
   };
 
   const getCoach = (coachId) => coaches.find(c => c.id === coachId)?.name || "—";
@@ -5403,7 +5929,7 @@ function AdminArchive({ archivedPlayers, setArchivedPlayers, players, setPlayers
           <div style={{ background:"var(--surface)", border:"1px solid var(--red)", borderRadius:20, padding:28, maxWidth:320, width:"90%", textAlign:"center", direction:"rtl" }}>
             <div style={{ fontSize:36, marginBottom:12 }}>⚠️</div>
             <p style={{ fontWeight:700, fontSize:15, marginBottom:6, color:"var(--text)" }}>حذف كل الأرشيف نهائياً؟</p>
-            <p style={{ fontSize:12, color:"var(--red)", marginBottom:20 }}>({(archivedPlayers||[]).length} لاعب) — لا يمكن التراجع</p>
+            <p style={{ fontSize:12, color:"var(--red)", marginBottom:20 }}>({(archivedPlayers||[]).length} لاعب) — هيظهر لك خيار "تراجع" لمدة 5 ثواني بعدها</p>
             <div style={{ display:"flex", gap:10 }}>
               <button onClick={deleteAll} className="btn btn-red" style={{ flex:1 }}>نعم، احذف كل شيء</button>
               <button onClick={() => setConfirmClearAll(false)} className="btn btn-ghost" style={{ flex:1 }}>إلغاء</button>
@@ -5472,7 +5998,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
   const monthLabel = `${MONTHS_AR[mo-1]} ${yr}`;
 
   const getSubPrice = (pId) => {
-    const st = SUB_TYPES.find(s => s.label === playerDetails[pId]?.subType);
+    const st = findSubType(playerDetails[pId]?.subType);
     return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price;
   };
 
@@ -5503,7 +6029,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
       return `<tr style="border-bottom:1px solid #ddd">
         <td style="padding:8px 12px;font-weight:600">${p.name}</td>
         <td style="padding:8px 12px;color:#666">${coach}</td>
-        <td style="padding:8px 12px;color:#666">${pd.subType||"ابيض حتي بني 2"}</td>
+        <td style="padding:8px 12px;color:#666">${findSubType(pd.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label}</td>
         <td style="padding:8px 12px;font-weight:700;color:#1a7">${getSubPrice(p.id).toLocaleString()} جنيه</td>
         <td style="padding:8px 12px;text-align:center">${entry ? `<span style="color:green;font-weight:700">✅ ${(entry.amount||getSubPrice(p.id)).toLocaleString()} جنيه</span>` : '<span style="color:red">❌ لم يسدد</span>'}</td>
         <td style="padding:8px 12px;color:#888">${entry?.date ? formatDate(entry.date) : "—"}</td>
@@ -5624,7 +6150,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
                   <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
-                    🥋 {coach} · {pd.subType||"ابيض حتي بني 2"}
+                    🥋 {coach} · {findSubType(pd.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label}
                     {entry?.date && <span style={{ marginRight: 8 }}>📅 {formatDate(entry.date)}</span>}
                     {entry?.paidBy && <span style={{ color: "var(--muted2)" }}>· {entry.paidBy}</span>}
                   </div>
@@ -5647,7 +6173,7 @@ function AdminMonthlyReport({ players, payments, playerDetails, coaches }) {
               <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name}</div>
-                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>🥋 {coach} · {pd.subType||"ابيض حتي بني 2"}</div>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>🥋 {coach} · {findSubType(pd.subType)?.label || SUB_TYPES[SUB_TYPES.length-1].label}</div>
                 </div>
                 <span style={{ color: "var(--red)", fontWeight: 800, fontSize: 14 }}>{getSubPrice(p.id).toLocaleString()} جنيه</span>
               </div>
@@ -6842,7 +7368,7 @@ function AdminAddPlayerForm({ coaches, players, setPlayers, playerDetails, setPl
   const [cId, setCId]         = useState("");
   const [teamId, setTeamId]   = useState("");
   const [belt, setBelt]       = useState("أبيض");
-  const [subType, setSubType] = useState("ابيض حتي بني 2");
+  const [subType, setSubType] = useState(SUB_TYPES[SUB_TYPES.length-1].label);
   const [birthdate, setBirthdate] = useState("");
   const [joinDate, setJoinDate]   = useState(getToday());
   const [medical, setMedical]     = useState("");
@@ -6861,7 +7387,7 @@ function AdminAddPlayerForm({ coaches, players, setPlayers, playerDetails, setPl
     setPlayers([...players, { id: newId, name: n.trim(), coachId: Number(cId) }]);
     setPlayerDetails({ ...playerDetails, [newId]: { belt, joinDate, subType, birthdate, medical, weight, height, regFeePaid, phone, teamId: finalTeamId } });
     showToast(`تم إضافة اللاعب ${n.trim()} بنجاح 🎉`, "success");
-    setN(""); setCId(""); setTeamId(""); setBelt("أبيض"); setSubType("ابيض حتي بني 2");
+    setN(""); setCId(""); setTeamId(""); setBelt("أبيض"); setSubType(SUB_TYPES[SUB_TYPES.length-1].label);
     setBirthdate(""); setJoinDate(getToday()); setMedical(""); setWeight(""); setHeight(""); setRegFeePaid(false); setPhone("");
     setOpen(false);
   };
@@ -6912,7 +7438,7 @@ function AdminAddPlayerForm({ coaches, players, setPlayers, playerDetails, setPl
           <div className="grid-2">
             <div>
               <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>🎂 تاريخ الميلاد</label>
-              <input type="date" className="input-field" value={birthdate} onChange={e => setBirthdate(e.target.value)} />
+              <BirthdateInput value={birthdate} onChange={setBirthdate} />
             </div>
             <div>
               <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>📅 تاريخ الانضمام</label>
@@ -7204,7 +7730,7 @@ function CoachAddPlayerRequest({ coach, editRequests, setEditRequests, defaultTe
   const [teamId, setTeamId]       = useState(defaultTeamId ?? myTeams[0]?.id);
   const [name, setName]           = useState("");
   const [belt, setBelt]           = useState("أبيض");
-  const [subType, setSubType]     = useState("ابيض حتي بني 2");
+  const [subType, setSubType]     = useState(SUB_TYPES[SUB_TYPES.length-1].label);
   const [birthdate, setBirthdate] = useState("");
   const [joinDate, setJoinDate]   = useState(getToday());
   const [medical, setMedical]     = useState("");
@@ -7227,7 +7753,7 @@ function CoachAddPlayerRequest({ coach, editRequests, setEditRequests, defaultTe
     setEditRequests([req, ...(editRequests || [])]);
     showToast(`✅ تم إرسال طلب إضافة ${name.trim()} للأدمن`, "success");
     addNotif(`📋 طلب إضافة جديد: ${name.trim()} (${coach.name})`, "info");
-    setName(""); setBelt("أبيض"); setSubType("ابيض حتي بني 2");
+    setName(""); setBelt("أبيض"); setSubType(SUB_TYPES[SUB_TYPES.length-1].label);
     setBirthdate(""); setJoinDate(getToday()); setMedical(""); setWeight(""); setHeight(""); setPhone("");
     setOpen(false);
   };
@@ -7277,7 +7803,7 @@ function CoachAddPlayerRequest({ coach, editRequests, setEditRequests, defaultTe
           <div className="grid-2">
             <div>
               <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>🎂 تاريخ الميلاد</label>
-              <input type="date" className="input-field" value={birthdate} onChange={e => setBirthdate(e.target.value)} />
+              <BirthdateInput value={birthdate} onChange={setBirthdate} />
             </div>
             <div>
               <label style={{ fontSize: 11, color: "var(--muted)", display: "block", marginBottom: 4 }}>📅 تاريخ الانضمام</label>
@@ -8124,7 +8650,7 @@ function CoachPayments({ myPlayers, payments, setPayments, playerDetails, coach 
   const [filter, setFilter] = useState("all");
 
   const getSubPrice = (pId) => {
-    const st = SUB_TYPES.find(s => s.label === (playerDetails?.[pId]?.subType));
+    const st = findSubType(playerDetails?.[pId]?.subType);
     return st ? st.price : SUB_TYPES[SUB_TYPES.length-1].price;
   };
 
@@ -8514,7 +9040,6 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <b>{p.name}</b>
                       {pd.belt && <BeltBadge belt={pd.belt} />}
-                      {normalizeDateValue(pd.birthdate) && (() => { const d = new Date(normalizeDateValue(pd.birthdate)); const t = new Date(); return d.getDate()===t.getDate()&&d.getMonth()===t.getMonth() ? <span style={{fontSize:12}}>🎂</span> : null; })()}
                       {pd.medical && <span style={{ fontSize: 10, color: "var(--red)", fontWeight: 700, background: "rgba(255,69,96,0.1)", padding: "2px 6px", borderRadius: 6 }}>⚕️ {pd.medical}</span>}
                     </div>
                     <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 2, flexWrap: "wrap" }}>
@@ -8574,8 +9099,6 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
         const sub = checkSubStatus(payments[p.id]?.date);
         const pd = playerDetails[p.id] || {};
         const badges = getPlayerBadges(p.id, coach.id, attendance, selectedTeamId);
-        const today = new Date();
-        const isBirthday = normalizeDateValue(pd.birthdate) && (() => { const d = new Date(normalizeDateValue(pd.birthdate)); return d.getDate() === today.getDate() && d.getMonth() === today.getMonth(); })();
         return (
           <div key={p.id} className="player-row" style={{ borderRight: `4px solid ${sub.valid ? "var(--accent)" : "var(--red)"}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -8583,7 +9106,6 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <b>{p.name}</b>
                   {pd.belt && <BeltBadge belt={pd.belt} />}
-                  {isBirthday && <span style={{ fontSize: 11, color: "var(--yellow)", fontWeight: 800 }}>🎂 عيد ميلاده!</span>}
                 </div>
                 <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
                   حضور: <b style={{ color: "var(--accent)" }}>{att.count}</b> يوم · {sub.msg}
@@ -8593,6 +9115,7 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
                   {pd.examRegistered && <span className="badge badge-yellow">🎓 {pd.eventName || "مسجل بفعالية"}</span>}
                   <span className={`badge ${pd.regFeePaid ? "badge-green" : "badge-red"}`}>🏷 القيد: {pd.regFeePaid ? "مسدد" : "لم يسدد"}</span>
+                  <span className={`badge ${pd.medicalCheckDone ? "badge-green" : "badge-red"}`}>⚕️ الكشف: {pd.medicalCheckDone ? "تم" : "لم يتم"}</span>
                   {badges.map(b => <span key={b.id} style={{ fontSize: 10, background: b.color + "22", color: b.color, border: `1px solid ${b.color}44`, borderRadius: 6, padding: "2px 6px", fontWeight: 800 }}>{b.icon}</span>)}
                 </div>
                 {/* تقييم المدرب */}
