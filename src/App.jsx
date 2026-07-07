@@ -850,8 +850,9 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
 html {
   height: 100%;
   overflow-x: hidden;
-  /* منع الشاشة من الطفو عند السحب */
-  overscroll-behavior: none;
+  overflow-y: auto;
+  /* منع الـ pull-to-refresh وطفو الحواف بدون منع السكرول العادي */
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
 }
 body {
@@ -862,8 +863,9 @@ body {
   min-height: 100%;
   min-height: 100dvh; /* dynamic viewport height للموبايل */
   overflow-x: hidden;
-  /* منع bounce effect على iOS */
-  overscroll-behavior-y: none;
+  overflow-y: auto;
+  /* منع bounce effect على iOS بدون قفل السكرول على Android */
+  overscroll-behavior-y: contain;
   /* منع تحريك الشاشة عرضياً */
   overscroll-behavior-x: none;
   /* ثبيت الـ position على iOS Safari */
@@ -1314,14 +1316,16 @@ select.input-field option { background: var(--surface); }
   .app-content { padding-bottom: 70px !important; }
   .tab-bar { display: none !important; }
   .mobile-section-tabs { display: flex !important; }
-  /* تثبيت الشاشة على الموبايل */
+  /* تثبيت الشاشة على الموبايل بدون منع السكرول */
   html, body {
-    overscroll-behavior: none !important;
+    overscroll-behavior-y: contain !important;
     overflow-x: hidden !important;
+    overflow-y: auto !important;
   }
-  /* منع الـ rubber band effect على iOS */
+  /* منع الـ rubber band effect على iOS بدون قفل السكرول على Android */
   #root {
     overflow-x: hidden;
+    overflow-y: visible;
     min-height: 100dvh;
     position: relative;
   }
@@ -8816,7 +8820,7 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
 
   const myPlayers = players.filter(p =>
     String(p.coachId) === String(coach.id) &&
-    String(getPlayerTeamId(p, playerDetails, coach)) === String(selectedTeamId)
+    (selectedTeamId === "all" || String(getPlayerTeamId(p, playerDetails, coach)) === String(selectedTeamId))
   );
 
   // مفتاح الحضور والجدول للفرقة المختارة
@@ -8890,6 +8894,10 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
       {/* منتقي الفرق */}
       {hasMultiTeams && (
         <div style={{display:"flex",gap:8,marginBottom:12,overflowX:"auto",paddingBottom:4}}>
+          <button onClick={() => setSelectedTeamId("all")}
+            style={{flexShrink:0,padding:"8px 16px",borderRadius:20,border:"none",background:selectedTeamId==="all"?"linear-gradient(135deg,#c9a84c,#a07830)":"var(--surface2)",color:selectedTeamId==="all"?"white":"var(--muted2)",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"Tajawal,sans-serif"}}>
+            🔀 الكل
+          </button>
           {myTeams.map(tm => (
             <button key={tm.id} onClick={() => setSelectedTeamId(tm.id)}
               style={{flexShrink:0,padding:"8px 16px",borderRadius:20,border:"none",background:String(selectedTeamId)===String(tm.id)?"linear-gradient(135deg,#c9a84c,#a07830)":"var(--surface2)",color:String(selectedTeamId)===String(tm.id)?"white":"var(--muted2)",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"Tajawal,sans-serif"}}>
