@@ -2057,7 +2057,7 @@ const adminLog = (action, user) => {
   );
 
   return (
-    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100dvh", background: "var(--bg)", color: "var(--text)", overflowX: "hidden" }}>
+    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100dvh", background: "var(--bg)", color: "var(--text)", overflowX: "hidden", overflowY: "visible" }}>
       <style>{globalCSS}</style>
       <ToastContainer />
       <UndoToastContainer />
