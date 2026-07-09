@@ -992,11 +992,15 @@ html {
   /* منع الـ pull-to-refresh وطفو الحواف بدون منع السكرول العادي */
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
+  /* مهم: خلي الـ html و الـ body باتجاه ltr، والاتجاه RTL يتطبق على الـ wrapper الداخلي بس.
+     ده بيحل مشكلة شهيرة في Chrome على أندرويد: لما dir=rtl يتحط على html/body،
+     السكرول باللمس بيشتغل بس لو بدأت اللمسة من أقصى حافة الشاشة. */
+  direction: ltr;
 }
 body {
   background: var(--bg);
   font-family: 'Tajawal', sans-serif;
-  direction: rtl;
+  direction: ltr;
   color: var(--text);
   min-height: 100%;
   min-height: 100dvh; /* dynamic viewport height للموبايل */
@@ -1011,6 +1015,8 @@ body {
   /* منع text size adjustment على الموبايل */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* يضمن إن اللمس العمودي (سكرول) يفضل شغال دايماً حتى لو في أي عنصر جوه بياخد اللمس أفقياً */
+  touch-action: pan-y;
 }
 
 .card {
@@ -1294,6 +1300,7 @@ select.input-field option { background: var(--surface); }
   .btn { padding: 10px 14px; font-size: 13px; }
   .stat-value { font-size: 20px; }
   .player-row { padding: 12px 14px; }
+}
 @media (max-width: 640px) {
   .header-bar { padding: 10px 12px; }
   .header-bar .header-logo-block { display: none; }
@@ -1302,7 +1309,6 @@ select.input-field option { background: var(--surface); }
   .header-bar .header-actions { gap: 4px !important; }
   .header-bar .header-actions button { width: 32px !important; height: 32px !important; font-size: 14px !important; }
   .header-bar .header-actions .btn { padding: 6px 10px !important; font-size: 12px !important; }
-}
 }
 
 /* Calendar styles */
@@ -1839,6 +1845,20 @@ export default function App() {
   const lastActivityRef = useRef(Date.now());
   const [dataLoaded, setDataLoaded] = useState(false);
 
+  // ── إصلاح مشكلة السكرول باللمس على أندرويد ──
+  // بعض النسخ (خصوصاً الـ WebAPK اللي بيتعمل لما تعمل "إضافة للشاشة الرئيسية" من Chrome على أندرويد)
+  // ممكن يفضل فيها dir="rtl" جوه index.html الأصلي أو manifest.json، وده باج معروف في Chromium:
+  // السكرول باللمس بيشتغل بس لو اللمسة بدأت من أقصى حافة الشاشة. الـ CSS في globalCSS بيحل المشكلة
+  // بس لازم يتحمل الأول، فالسطور دي بتفرض نفس الحل من الجافاسكريبت كطبقة حماية إضافية فور فتح التطبيق.
+  useEffect(() => {
+    document.documentElement.setAttribute("dir", "ltr");
+    document.documentElement.style.direction = "ltr";
+    document.body.setAttribute("dir", "ltr");
+    document.body.style.direction = "ltr";
+    document.documentElement.style.touchAction = "pan-y";
+    document.body.style.touchAction = "pan-y";
+  }, []);
+
   // تسجيل خروج تلقائي بعد 30 دقيقة
   useEffect(() => {
     const updateActivity = () => { lastActivityRef.current = Date.now(); };
@@ -2069,7 +2089,7 @@ const adminLog = (action, user) => {
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 18 }}>الطالبية</div>
+                <div className="logo-text" style={{ fontSize: 18 }}>اكتوبر</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
@@ -3642,7 +3662,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
     const ws = window.XLSX.utils.json_to_sheet(data);
     const wb = window.XLSX.utils.book_new();
     window.XLSX.utils.book_append_sheet(wb, ws, "التقرير العام");
-    window.XLSX.writeFile(wb, `تقرير_نادي_الطلبية_${getToday()}.xlsx`);
+    window.XLSX.writeFile(wb, `تقرير_نادي_اكتوبر_${getToday()}.xlsx`);
     showToast("تم تصدير التقرير بنجاح ✅", "success");
   };
 
