@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { initializeApp } from "firebase/app";
-import { getFirestore, doc, setDoc, getDoc } from "firebase/firestore";
+import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "firebase/firestore";
 
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
@@ -762,6 +762,47 @@ function BirthdateInput({ value, onChange }) {
   );
 }
 
+// ═══════════════════════════════════════════════════════════
+// مكتبة الأيقونات SVG — بديل احترافي عن الإيموجي
+// ═══════════════════════════════════════════════════════════
+function Icon({ name, size = 20, color = "currentColor", strokeWidth = 2 }) {
+  const icons = {
+    check: <path d="M20 6L9 17l-5-5" />,
+    close: <path d="M18 6L6 18M6 6l12 12" />,
+    belt: <><circle cx="12" cy="7" r="4" /><path d="M5.5 21l1.5-6.5L4 12l3-3 3 1.5L12 9l2 1.5 3-1.5 3 3-3 2.5 1.5 6.5" /></>,
+    clipboard: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V2h6v2M9 10h6M9 14h6M9 18h3" /></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
+    chart: <><path d="M3 3v18h18" /><path d="M7 16l4-6 3 3 5-7" /></>,
+    trophy: <><path d="M8 21h8M12 17v4" /><path d="M7 4h10v5a5 5 0 01-10 0V4z" /><path d="M7 6H4a3 3 0 003 3M17 6h3a3 3 0 01-3 3" /></>,
+    money: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10M9.5 9.5c0-1.4 1.1-2.5 2.5-2.5s2.5 1 2.5 2c0 2-5 1.5-5 4 0 1 1.1 2 2.5 2s2.5-1.1 2.5-2.5" /></>,
+    note: <><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z" /><path d="M14 3v6h6M9 13h6M9 17h4" /></>,
+    users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 3-6.5 6.5-6.5s6.5 2.9 6.5 6.5" /><circle cx="17" cy="9" r="2.5" /><path d="M21.5 20c0-2.7-1.8-5-4.2-5.9" /></>,
+    alert: <><path d="M12 2L1 21h22L12 2z" /><path d="M12 9v5M12 17h.01" /></>,
+    medal: <><circle cx="12" cy="15" r="6" /><path d="M9 9L6 2h3l3 6M15 9l3-7h-3l-3 6" /><path d="M12 13v4" /></>,
+    graduation: <><path d="M22 10L12 5 2 10l10 5 10-5z" /><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5M22 10v6" /></>,
+    ribbon: <><circle cx="12" cy="8" r="6" /><path d="M8.5 13.5L6 22l6-3 6 3-2.5-8.5" /></>,
+    trash: <><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6" /><path d="M10 11v6M14 11v6" /></>,
+    phone: <path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3 19.5 19.5 0 01-6-6 19.8 19.8 0 01-3-8.7A2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .3 2 .7 3a2 2 0 01-.4 2.1L8 10.5a16 16 0 006 6l1.6-1.6a2 2 0 012.1-.4c1 .4 2 .6 3 .7a2 2 0 011.7 2.1z" />,
+    plus: <path d="M12 5v14M5 12h14" />,
+    save: <><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></>,
+    supervisor: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9 4v5l3-2 3 2V4" /></>,
+    search: <><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></>,
+    bell: <><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 01-3.4 0" /></>,
+    settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.6V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1-1.6 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.6-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.6-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H9a1.7 1.7 0 001-1.6V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.6 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.6 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.6 1z" /></>,
+    message: <path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z" />,
+    home: <><path d="M3 12l9-9 9 9" /><path d="M5 10v10a1 1 0 001 1h4a1 1 0 001-1v-5h2v5a1 1 0 001 1h4a1 1 0 001-1V10" /></>,
+    document: <><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z" /><path d="M14 3v6h6M9 13h6M9 17h6" /></>,
+    refresh: <><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.5 9a9 9 0 0114.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0020.5 15" /></>,
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
+      strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round"
+      style={{ flexShrink: 0, display: "inline-block", verticalAlign: "middle" }}>
+      {icons[name] || icons.check}
+    </svg>
+  );
+}
+
 function ConfirmModal({ open, msg, onConfirm, onCancel }) {
   if (!open) return null;
   return (
@@ -779,7 +820,7 @@ function ConfirmModal({ open, msg, onConfirm, onCancel }) {
 }
 
 const globalCSS = `
-@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800;900&family=Oswald:wght@400;500;600;700&display=swap');
 * {
   box-sizing: border-box; margin: 0; padding: 0;
   /* منع الـ blue highlight لما تضغط */
@@ -791,41 +832,138 @@ const globalCSS = `
 /* السماح بالكتابة في الـ inputs */
 input, textarea, select { -webkit-user-select: text; user-select: text; }
 :root {
-  /* Premium Blue & Gold Theme */
-  --bg: #04080f;
-  --surface: #080f1e;
-  --surface2: #0c1628;
-  --surface3: #101e34;
-  --border: #1a2d4a;
-  --border2: #243d60;
-  --accent: #c9a84c;      /* Gold */
-  --accent2: #1e6fbf;     /* Royal Blue */
-  --accent3: #2d8ae0;     /* Bright Blue */
-  --gold: #c9a84c;
-  --gold2: #e8c96d;
-  --blue: #1e6fbf;
-  --blue2: #2d8ae0;
-  --red: #e05555;
-  --yellow: #c9a84c;
-  --orange: #e07a30;
-  --text: #eef2f8;
-  --muted: #4a6080;
-  --muted2: #6a85a8;
-  --card-glow: 0 0 0 1px rgba(201,168,76,0.15), 0 4px 24px rgba(0,0,0,0.6);
-  --card-glow-active: 0 0 0 1px rgba(201,168,76,0.4), 0 8px 32px rgba(201,168,76,0.12);
+  /* ═══════════════════════════════════════════════
+     هوية الدوجو — أسود التاتامي الدافي + أحمر الحزام
+     ═══════════════════════════════════════════════ */
+  --bg: #0b0d0a;              /* أسود دافئ بدرجة خضراء خفيفة، مش أسود بارد رقمي */
+  --surface: #14170f;
+  --surface2: #1a1d15;
+  --surface3: #21251a;
+  --border: #2a2e21;
+  --border2: #3a4029;
+  --accent: #b31f2b;          /* أحمر الحزام الأسود — التوقيع البصري الوحيد */
+  --accent2: #8a7a4a;         /* برونز/نحاسي خافت — بديل الذهبي اللامع */
+  --accent3: #d4432f;         /* أحمر أفتح للـ hover/highlights */
+  --gold: #8a7a4a;
+  --gold2: #a8975f;
+  --blue: #4a6b7a;            /* أزرق رمادي مطفي بدل الأزرق اللامع */
+  --blue2: #5c8496;
+  --red: #c1392b;
+  --yellow: #b8860b;
+  --orange: #c1621f;
+  --text: #f2f0e8;            /* أبيض دافئ عاجي، مش أبيض ثلجي */
+  --muted: #6b7060;
+  --muted2: #8a9080;
+  --card-glow: 0 0 0 1px rgba(179,31,43,0.12), 0 4px 24px rgba(0,0,0,0.7);
+  --card-glow-active: 0 0 0 1px rgba(179,31,43,0.35), 0 8px 32px rgba(179,31,43,0.1);
+
+  /* الخطوط — عريض عسكري للعناوين، واضح للمحتوى */
+  --font-display: 'Oswald', 'Tajawal', sans-serif;
+  --font-body: 'Tajawal', sans-serif;
+
+  /* ── Design Tokens: مسافات موحّدة ── */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  /* ── Design Tokens: حواف — أوضح وأقل استدارة من القوالب الجاهزة ── */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-full: 999px;
+
+  /* ── Design Tokens: انتقالات ── */
+  --transition-fast: 0.15s cubic-bezier(0.4,0,0.2,1);
+  --transition-base: 0.25s cubic-bezier(0.4,0,0.2,1);
+  --transition-bounce: 0.4s cubic-bezier(0.34,1.56,0.64,1);
+
+  /* ── Design Tokens: ظلال ── */
+  --shadow-sm: 0 2px 8px rgba(0,0,0,0.4);
+  --shadow-md: 0 4px 16px rgba(0,0,0,0.5);
+  --shadow-lg: 0 8px 32px rgba(0,0,0,0.6);
+  --shadow-gold: 0 4px 20px rgba(138,122,74,0.2);
+  --shadow-blue: 0 4px 20px rgba(74,107,122,0.2);
+  --shadow-accent: 0 4px 20px rgba(179,31,43,0.22);
+
+  /* ── Design Tokens: تدرجات — مقصودة، مش عشوائية ── */
+  --gradient-gold: linear-gradient(135deg,#8a7a4a,#5c5236);
+  --gradient-blue: linear-gradient(135deg,#4a6b7a,#33505c);
+  --gradient-green: linear-gradient(135deg,#3d7a5c,#2a5540);
+  --gradient-red: linear-gradient(135deg,#b31f2b,#7a1520);
+  --gradient-accent: linear-gradient(135deg,#b31f2b,#8a1620);
 }
+
+/* ── الخط العريض للعناوين — طابع رياضي/عسكري ── */
+.karate-display {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+}
+/* ── خط الحزام: شريط قطري رفيع كتوقيع بصري بدل الـ glow المبهم ── */
+.belt-stripe {
+  position: relative;
+  overflow: hidden;
+}
+.belt-stripe::before {
+  content: "";
+  position: absolute;
+  top: 0; right: -20px;
+  width: 3px; height: 140%;
+  background: var(--accent);
+  transform: rotate(20deg);
+  opacity: 0.5;
+}
+
+/* ═══════════════════════════════════════════════
+   Utility Classes — نظام تصميم موحّد جاهز للاستخدام
+   ═══════════════════════════════════════════════ */
+.u-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+  transition: var(--transition-base);
+}
+.u-card-hover:hover { border-color: var(--accent); box-shadow: var(--shadow-gold); transform: translateY(-2px); }
+.u-flex { display: flex; align-items: center; }
+.u-flex-between { display: flex; align-items: center; justify-content: space-between; }
+.u-flex-col { display: flex; flex-direction: column; }
+.u-gap-xs { gap: var(--space-xs); }
+.u-gap-sm { gap: var(--space-sm); }
+.u-gap-md { gap: var(--space-md); }
+.u-gap-lg { gap: var(--space-lg); }
+.u-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px; border-radius: var(--radius-full);
+  font-size: 11px; font-weight: 700;
+}
+.u-badge-gold { background: rgba(201,168,76,0.15); color: var(--accent); }
+.u-badge-blue { background: rgba(30,111,191,0.15); color: var(--accent2); }
+.u-badge-green { background: rgba(0,212,170,0.15); color: #00d4aa; }
+.u-badge-red { background: rgba(224,85,85,0.15); color: var(--red); }
+.u-icon-circle {
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-md); flex-shrink: 0;
+}
+.u-text-muted { color: var(--muted); font-size: 12px; }
+.u-text-title { font-weight: 800; font-size: 14px; color: var(--text); }
+.u-divider { border-top: 1px solid var(--border); margin: var(--space-md) 0; }
 .light-mode {
-  --bg: #f0f4fa;
+  --bg: #f5f3ec;
   --surface: #ffffff;
-  --surface2: #e8eef8;
-  --surface3: #dde5f5;
-  --border: #c8d8f0;
-  --border2: #b0c4e8;
-  --text: #0a1628;
-  --muted: #5a7090;
-  --muted2: #7a90b0;
-  --card-glow: 0 0 0 1px var(--border), 0 4px 16px rgba(0,0,0,0.06);
-  --card-glow-active: 0 0 0 1px var(--accent), 0 4px 20px rgba(201,168,76,0.15);
+  --surface2: #efece1;
+  --surface3: #e5e1d2;
+  --border: #ddd8c5;
+  --border2: #c9c2a8;
+  --text: #1a1a14;
+  --muted: #6b6552;
+  --muted2: #8a8468;
+  --card-glow: 0 0 0 1px var(--border), 0 4px 16px rgba(0,0,0,0.05);
+  --card-glow-active: 0 0 0 1px var(--accent), 0 4px 20px rgba(179,31,43,0.12);
 }
 .light-mode body { background: var(--bg); color: var(--text); }
 .light-mode .card { background: var(--surface); border-color: var(--border); }
@@ -1004,14 +1142,16 @@ select.input-field option { background: var(--surface); }
   gap: 8px;
 }
 .logo-text {
+  font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 900;
-  background: linear-gradient(135deg, #e8c96d, #c9a84c, #2d8ae0);
+  font-weight: 700;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, #e8dcc0, #8a7a4a, #b31f2b);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
-  letter-spacing: 1px;
+  letter-spacing: 1.5px;
   text-shadow: none;
-  filter: drop-shadow(0 0 8px rgba(201,168,76,0.3));
+  filter: drop-shadow(0 0 8px rgba(179,31,43,0.2));
 }
 
 .att-btn {
@@ -1786,6 +1926,31 @@ export default function App() {
     fetchData();
   }, []);
 
+  // ─── مزامنة لحظية (Realtime Sync) لأهم البيانات ───
+  // بتمنع مشكلة إن جلسة قديمة مفتوحة تكتب فوق تعديلات حصلت من جهاز/تاب تاني
+  useEffect(() => {
+    if (!dataLoaded) return;
+    const unsubPlayers = onSnapshot(doc(db, "clubData", "players"), (snap) => {
+      if (snap.exists()) {
+        try { setPlayers(JSON.parse(snap.data().value)); } catch (e) {}
+      }
+    });
+    const unsubCoaches = onSnapshot(doc(db, "clubData", "coaches"), (snap) => {
+      if (snap.exists()) {
+        try {
+          const dbCoaches = JSON.parse(snap.data().value);
+          setCoaches(dbCoaches.map(c => c.username === "admin" ? { ...c, password: "2201" } : c));
+        } catch (e) {}
+      }
+    });
+    const unsubPlayerDetails = onSnapshot(doc(db, "clubData", "playerDetails"), (snap) => {
+      if (snap.exists()) {
+        try { setPlayerDetails(JSON.parse(snap.data().value)); } catch (e) {}
+      }
+    });
+    return () => { unsubPlayers(); unsubCoaches(); unsubPlayerDetails(); };
+  }, [dataLoaded]);
+
   // تحقق من النسخة الاحتياطية التلقائية كل يوم
   useEffect(() => {
     if (!loading && players.length > 0) {
@@ -1811,7 +1976,7 @@ const adminLog = (action, user) => {
     setSaveStatus("saving");
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     try {
-      await setDoc(doc(db, "clubData", key), { value: JSON.stringify(data) });
+      await setDoc(doc(db, "clubData", key), { value: JSON.stringify(data), updatedAt: Date.now() });
       setSaveStatus("saved");
       saveTimerRef.current = setTimeout(() => setSaveStatus(null), 2500);
     } catch (e) {
@@ -1843,7 +2008,7 @@ const adminLog = (action, user) => {
         @keyframes splashLogoPulse { 0%,100%{transform:translate(-50%,-50%) scale(1)} 50%{transform:translate(-50%,-50%) scale(1.06)} }
         @keyframes splashFade { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
         @keyframes goldSpin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
-        @keyframes goldPulse { 0%,100%{box-shadow:0 0 20px rgba(201,168,76,0.3)} 50%{box-shadow:0 0 40px rgba(201,168,76,0.6)} }
+        @keyframes goldPulse { 0%,100%{box-shadow:0 0 20px rgba(179,31,43,0.25)} 50%{box-shadow:0 0 40px rgba(179,31,43,0.5)} }
         .splash-logo { animation: splashLogoPulse 2s ease-in-out infinite; }
         .splash-text { animation: splashFade 0.8s ease forwards; }
         .splash-ring { animation: goldSpin 2s linear infinite; }
@@ -1851,22 +2016,22 @@ const adminLog = (action, user) => {
       `}</style>
       <div className="splash-wrapper" style={{ position: "relative", marginBottom: 28, borderRadius: "50%", padding: 8 }}>
         <svg className="splash-ring" width="120" height="120" viewBox="0 0 120 120">
-          <circle cx="60" cy="60" r="54" fill="none" stroke="rgba(201,168,76,0.15)" strokeWidth="3"/>
+          <circle cx="60" cy="60" r="54" fill="none" stroke="rgba(179,31,43,0.15)" strokeWidth="3"/>
           <circle cx="60" cy="60" r="54" fill="none" stroke="url(#goldGrad)" strokeWidth="3"
             strokeDasharray="339" strokeDashoffset="240" strokeLinecap="round"/>
           <defs>
             <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#c9a84c"/>
-              <stop offset="100%" stopColor="#2d8ae0"/>
+              <stop offset="0%" stopColor="#8a7a4a"/>
+              <stop offset="100%" stopColor="#b31f2b"/>
             </linearGradient>
           </defs>
         </svg>
         <img src="/logo192.png" alt="logo" className="splash-logo" style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: 88, height: 88, objectFit: "contain", borderRadius: 18 }} />
       </div>
-      <div className="splash-text" style={{ fontSize: 28, fontWeight: 900, background: "linear-gradient(135deg,#e8c96d,#c9a84c,#2d8ae0)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", letterSpacing: 2 }}>نادي 6 أكتوبر</div>
-      <div className="splash-text" style={{ fontSize: 12, color: "var(--muted)", marginTop: 8, animationDelay: "0.3s", letterSpacing: 3, textTransform: "uppercase" }}>Academy Management</div>
+      <div className="splash-text karate-display" style={{ fontSize: 30, fontWeight: 700, background: "linear-gradient(135deg,#e8dcc0,#8a7a4a,#b31f2b)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", letterSpacing: 3 }}>نادي 6 أكتوبر</div>
+      <div className="splash-text karate-display" style={{ fontSize: 12, color: "var(--muted)", marginTop: 8, animationDelay: "0.3s", letterSpacing: 4 }}>Academy Management</div>
       <div style={{ marginTop: 20, display: "flex", gap: 6 }}>
-        {[0,1,2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: i === 1 ? "#c9a84c" : "var(--border)", animation: `splashPulse ${1 + i * 0.3}s ease-in-out infinite` }} />)}
+        {[0,1,2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: i === 1 ? "#b31f2b" : "var(--border)", animation: `splashPulse ${1 + i * 0.3}s ease-in-out infinite` }} />)}
       </div>
     </div>
   );
@@ -1904,7 +2069,7 @@ const adminLog = (action, user) => {
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 18 }}>اكتوبر</div>
+                <div className="logo-text" style={{ fontSize: 18 }}>الطالبية</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
@@ -2220,17 +2385,17 @@ function LoginPage({ coaches, onLogin }) {
         @keyframes loginFade { from{opacity:0;transform:translateY(30px)} to{opacity:1;transform:translateY(0)} }
         .login-card-anim { animation: loginFade 0.6s ease forwards; }
       `}</style>
-      <div style={{ position:"absolute", width:200, height:200, borderRadius:"50%", background:"rgba(0,212,170,0.04)", top:-50, right:-50, animation:"float1 8s ease-in-out infinite" }}/>
-      <div style={{ position:"absolute", width:150, height:150, borderRadius:"50%", background:"rgba(0,153,255,0.04)", bottom:-30, left:-30, animation:"float2 6s ease-in-out infinite" }}/>
+      <div style={{ position:"absolute", width:220, height:220, borderRadius:"50%", background:"rgba(179,31,43,0.05)", top:-60, right:-60, animation:"float1 8s ease-in-out infinite" }}/>
+      <div style={{ position:"absolute", width:160, height:160, borderRadius:"50%", background:"rgba(138,122,74,0.05)", bottom:-30, left:-30, animation:"float2 6s ease-in-out infinite" }}/>
       <div className="login-card-anim" style={{ width: "100%", maxWidth: 360, position: "relative", zIndex: 1 }}>
         <div style={{ textAlign: "center", marginBottom: 32 }}>
           <div style={{ position: "relative", display: "inline-block", marginBottom: 4 }}>
-            <div style={{ position: "absolute", inset: -8, borderRadius: "50%", background: "radial-gradient(circle, rgba(201,168,76,0.2) 0%, transparent 70%)", animation: "goldPulse 2s ease-in-out infinite" }} />
-            <img src="/logo512.png" alt="logo" style={{ width: 130, height: 130, objectFit: "contain", borderRadius: 26, filter: "drop-shadow(0 0 24px rgba(201,168,76,0.5))", position: "relative" }} />
+            <div style={{ position: "absolute", inset: -8, borderRadius: "50%", background: "radial-gradient(circle, rgba(179,31,43,0.18) 0%, transparent 70%)", animation: "goldPulse 2s ease-in-out infinite" }} />
+            <img src="/logo512.png" alt="logo" style={{ width: 130, height: 130, objectFit: "contain", borderRadius: 26, filter: "drop-shadow(0 0 24px rgba(179,31,43,0.4))", position: "relative" }} />
           </div>
           <div className="logo-text" style={{ fontSize: 32, marginTop: 8 }}>نادي 6 أكتوبر</div>
-          <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 4, letterSpacing: 4, textTransform: "uppercase" }}>Academy Management System</div>
-          <div style={{ width: 40, height: 2, background: "linear-gradient(90deg, transparent, #c9a84c, transparent)", margin: "10px auto 0" }} />
+          <div className="karate-display" style={{ color: "var(--muted)", fontSize: 11, marginTop: 4, letterSpacing: 4 }}>Academy Management System</div>
+          <div style={{ width: 40, height: 2, background: "linear-gradient(90deg, transparent, #b31f2b, transparent)", margin: "10px auto 0" }} />
         </div>
         <div className="card" style={{ padding: 28 }}>
           <input className="input-field" placeholder="اسم المستخدم" value={u} onChange={e => setU(e.target.value)}
@@ -2285,11 +2450,11 @@ function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, 
 
   // Bottom nav groups: each group has a main tab + sub-tabs shown on mobile
   const adminBnav = [
-    { key:"dashboard", icon:"🏠", label:"رئيسية" },
-    { key:"players",   icon:"👥", label:"لاعبين"  },
-    { key:"coachAtt",  icon:"📋", label:"حضور"    },
-    { key:"payments",  icon:"💰", label:"مالية"   },
-    { key:"more",      icon:"⋯",  label:"المزيد"  },
+    { key:"dashboard", icon:"home",      label:"رئيسية" },
+    { key:"players",   icon:"users",     label:"لاعبين"  },
+    { key:"coachAtt",  icon:"clipboard", label:"حضور"    },
+    { key:"payments",  icon:"money",     label:"مالية"   },
+    { key:"more",      icon:null,        label:"المزيد"  },
   ];
 
   // "المزيد" drawer state
@@ -2309,7 +2474,7 @@ function AdminDashboard({ coaches, setCoaches, players, setPlayers, attendance, 
         <div className="bottom-nav-inner">
           {adminBnav.map(n => (
             <button key={n.key} className={`bnav-item ${activeGroup===n.key||tab===n.key?"active":""}`} onClick={()=>handleBnav(n.key)} style={{position:"relative"}}>
-              <span className="bnav-icon">{n.icon}</span>
+              <span className="bnav-icon">{n.icon ? <Icon name={n.icon} size={20} /> : <span style={{fontSize:20,fontWeight:900,lineHeight:1}}>⋯</span>}</span>
               <span>{n.label}</span>
               {n.key==="players" && pendingReqsCount>0 && <span className="bnav-badge">{pendingReqsCount}</span>}
               {n.key==="dashboard" && unreadMsgs>0 && <span className="bnav-badge">{unreadMsgs}</span>}
@@ -3477,7 +3642,7 @@ function AdminReports({ coaches, players, attendance, payments, playerDetails })
     const ws = window.XLSX.utils.json_to_sheet(data);
     const wb = window.XLSX.utils.book_new();
     window.XLSX.utils.book_append_sheet(wb, ws, "التقرير العام");
-    window.XLSX.writeFile(wb, `تقرير_نادي_اكتوبر_${getToday()}.xlsx`);
+    window.XLSX.writeFile(wb, `تقرير_نادي_الطلبية_${getToday()}.xlsx`);
     showToast("تم تصدير التقرير بنجاح ✅", "success");
   };
 
@@ -3613,15 +3778,15 @@ function SupervisorDashboard({ supervisor, coaches, players, playerDetails, atte
       <div className="bottom-nav">
         <div className="bottom-nav-inner">
           {[
-            {key:"overview", icon:"📊", label:"عامة"},
-            {key:"players",  icon:"👥", label:"لاعبين"},
-            {key:"coachAtt", icon:"👔", label:"حضور"},
-            {key:"alerts",   icon:"⚠️", label:"تنبيهات"},
-            {key:"supMore",  icon:"⋯",  label:"المزيد"},
+            {key:"overview", icon:"chart",     label:"عامة"},
+            {key:"players",  icon:"users",     label:"لاعبين"},
+            {key:"coachAtt", icon:"supervisor",label:"حضور"},
+            {key:"alerts",   icon:"alert",     label:"تنبيهات"},
+            {key:"supMore",  icon:null,        label:"المزيد"},
           ].map(n => (
             <button key={n.key} className={`bnav-item ${tab===n.key||n.key==="supMore"&&["coaches","payments","attendance","events","weeklyReport","compare","coachNotes","messages","requests","supPDF","sendNote"].includes(tab)?"active":""}`}
               onClick={()=>{ if(n.key==="supMore") setShowMore(s=>!s); else { setTab(n.key); setShowMore(false); } }} style={{position:"relative"}}>
-              <span className="bnav-icon">{n.icon}</span>
+              <span className="bnav-icon">{n.icon ? <Icon name={n.icon} size={20} /> : <span style={{fontSize:20,fontWeight:900,lineHeight:1}}>⋯</span>}</span>
               <span>{n.label}</span>
               {n.key==="supMore" && pendingReqs.length>0 && <span className="bnav-badge">{pendingReqs.length}</span>}
             </button>
@@ -9003,15 +9168,15 @@ function CoachView({ coach, players, setPlayers, attendance, setAttendance, paym
       <div className="bottom-nav">
         <div className="bottom-nav-inner">
           {[
-            {key:"today",    icon:"📋", label:"تحضير" },
-            {key:"payments", icon:"💰", label:"سداد"  },
-            {key:"reports",  icon:"📊", label:"تقارير"},
-            {key:"messages", icon:"💬", label:"رسائل" },
-            {key:"coachMore",icon:"⋯",  label:"المزيد"},
+            {key:"today",    icon:"clipboard", label:"تحضير" },
+            {key:"payments", icon:"money",     label:"سداد"  },
+            {key:"reports",  icon:"chart",     label:"تقارير"},
+            {key:"messages", icon:"message",   label:"رسائل" },
+            {key:"coachMore",icon:null,        label:"المزيد"},
           ].map(n => (
             <button key={n.key} className={`bnav-item ${tab===n.key || (n.key==="coachMore" && ["notes","events","calendar","plan","rating"].includes(tab)) ?"active":""}`}
               onClick={()=>{ if(n.key==="coachMore") setShowMore(s=>!s); else { setTab(n.key); setShowMore(false); } }}>
-              <span className="bnav-icon">{n.icon}</span>
+              <span className="bnav-icon">{n.icon ? <Icon name={n.icon} size={20} /> : <span style={{fontSize:20,fontWeight:900,lineHeight:1}}>⋯</span>}</span>
               <span>{n.label}</span>
             </button>
           ))}
