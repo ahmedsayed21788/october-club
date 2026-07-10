@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-globals, no-undef */
 
 // نادي 6 أكتوبر — Service Worker
-const CACHE_NAME = "oct6-karate-v1";
+const CACHE_NAME = "oct6-karate-v2";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
