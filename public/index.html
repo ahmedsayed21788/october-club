@@ -20,5 +20,57 @@
   <body>
     <noscript>يجب تفعيل JavaScript لتشغيل هذا التطبيق.</noscript>
     <div id="root"></div>
+
+    <!-- ===== سكريبت تشخيص مؤقت - شيله بعد ما نحل المشكلة ===== -->
+    <script>
+    (function () {
+      function describe(el) {
+        if (!el) return "none";
+        var cls = typeof el.className === "string" ? el.className : "";
+        var id = el.id ? ("#" + el.id) : "";
+        var clsStr = cls ? ("." + cls.trim().split(/\s+/).join(".")) : "";
+        var cs = window.getComputedStyle(el);
+        return el.tagName + id + clsStr +
+          "\nposition:" + cs.position +
+          " | touch-action:" + cs.touchAction +
+          " | pointer-events:" + cs.pointerEvents +
+          " | z-index:" + cs.zIndex;
+      }
+
+      function makeBox() {
+        var box = document.getElementById("__debugbox__");
+        if (!box) {
+          box = document.createElement("div");
+          box.id = "__debugbox__";
+          box.style.cssText =
+            "position:fixed;top:0;left:0;right:0;background:#c00;color:#fff;" +
+            "font-size:11px;padding:8px;z-index:2147483647;direction:ltr;" +
+            "text-align:left;white-space:pre-wrap;font-family:monospace;" +
+            "max-height:40vh;overflow:auto;pointer-events:none;";
+          document.body.appendChild(box);
+        }
+        return box;
+      }
+
+      document.addEventListener(
+        "touchstart",
+        function (e) {
+          var box = makeBox();
+          var chain = [];
+          var el = e.target;
+          var depth = 0;
+          while (el && depth < 6) {
+            chain.push(describe(el));
+            el = el.parentElement;
+            depth++;
+          }
+          box.textContent = "TOUCH TARGET CHAIN (من الأقرب للأبعد):\n\n" + chain.join("\n---\n");
+        },
+        { capture: true, passive: true }
+      );
+    })();
+    </script>
+    <!-- ===== نهاية سكريبت التشخيص ===== -->
+
   </body>
 </html>
