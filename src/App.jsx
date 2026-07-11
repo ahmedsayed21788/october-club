@@ -1470,8 +1470,6 @@ select.input-field option { background: var(--surface); }
   }
   /* منع الـ rubber band effect على iOS بدون قفل السكرول على Android */
   #root {
-    overflow-x: hidden;
-    overflow-y: visible;
     min-height: 100dvh;
     position: relative;
   }
@@ -2057,7 +2055,7 @@ const adminLog = (action, user) => {
   );
 
   return (
-    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100dvh", background: "var(--bg)", color: "var(--text)", overflowX: "hidden", overflowY: "visible" }}>
+    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100dvh", background: "var(--bg)", color: "var(--text)" }}>
       <style>{globalCSS}</style>
       <ToastContainer />
       <UndoToastContainer />
@@ -2089,7 +2087,7 @@ const adminLog = (action, user) => {
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 18 }}>اكتوبر</div>
+                <div className="logo-text" style={{ fontSize: 20 }}>اكتوبر</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
