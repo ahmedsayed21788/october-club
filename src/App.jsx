@@ -986,11 +986,11 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
 @keyframes barGrow { from { width: 0%; } to { width: var(--target-w); } }
 
 html {
-  height: 100%;
+  /* height:100% + overflow-y:auto هنا كان بيعمل حاوية سكرول مستقلة عن الـ body،
+     وده بيتعارض مع overscroll-behavior:contain على الاتنين ويعمل "قفل" للسكرول
+     على بعض أجهزة الأندرويد. الحل: الـ html نفسه ميبقاش حاوية سكرول مستقلة؛
+     الـ body هو الوحيد المسؤول عن السكرول. */
   overflow-x: hidden;
-  overflow-y: auto;
-  /* منع الـ pull-to-refresh وطفو الحواف بدون منع السكرول العادي */
-  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   /* مهم: خلي الـ html و الـ body باتجاه ltr، والاتجاه RTL يتطبق على الـ wrapper الداخلي بس.
      ده بيحل مشكلة شهيرة في Chrome على أندرويد: لما dir=rtl يتحط على html/body،
@@ -1002,16 +1002,10 @@ body {
   font-family: 'Tajawal', sans-serif;
   direction: ltr;
   color: var(--text);
-  min-height: 100%;
   min-height: 100dvh; /* dynamic viewport height للموبايل */
   overflow-x: hidden;
-  overflow-y: auto;
-  /* منع bounce effect على iOS بدون قفل السكرول على Android */
-  overscroll-behavior-y: contain;
-  /* منع تحريك الشاشة عرضياً */
+  /* منع تحريك الشاشة عرضياً بدون قفل السكرول العمودي */
   overscroll-behavior-x: none;
-  /* ثبيت الـ position على iOS Safari */
-  position: relative;
   /* منع text size adjustment على الموبايل */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -1462,14 +1456,20 @@ select.input-field option { background: var(--surface); }
   .app-content { padding-bottom: 70px !important; }
   .tab-bar { display: none !important; }
   .mobile-section-tabs { display: flex !important; }
-  /* تثبيت الشاشة على الموبايل بدون منع السكرول */
-  html, body {
-    overscroll-behavior-y: contain !important;
+  /* تثبيت الشاشة على الموبايل بدون منع السكرول
+     ملحوظة: overflow-y:auto على الاتنين (html و body) مع بعض كانت هي سبب توقف
+     السكرول على أندرويد — الـ body لوحده كافي كحاوية سكرول */
+  html {
     overflow-x: hidden !important;
-    overflow-y: auto !important;
+  }
+  body {
+    overscroll-behavior-x: none !important;
+    overflow-x: hidden !important;
   }
   /* منع الـ rubber band effect على iOS بدون قفل السكرول على Android */
   #root {
+    overflow-x: hidden;
+    overflow-y: visible;
     min-height: 100dvh;
     position: relative;
   }
@@ -1843,20 +1843,6 @@ export default function App() {
   const lastActivityRef = useRef(Date.now());
   const [dataLoaded, setDataLoaded] = useState(false);
 
-  // ── إصلاح مشكلة السكرول باللمس على أندرويد ──
-  // بعض النسخ (خصوصاً الـ WebAPK اللي بيتعمل لما تعمل "إضافة للشاشة الرئيسية" من Chrome على أندرويد)
-  // ممكن يفضل فيها dir="rtl" جوه index.html الأصلي أو manifest.json، وده باج معروف في Chromium:
-  // السكرول باللمس بيشتغل بس لو اللمسة بدأت من أقصى حافة الشاشة. الـ CSS في globalCSS بيحل المشكلة
-  // بس لازم يتحمل الأول، فالسطور دي بتفرض نفس الحل من الجافاسكريبت كطبقة حماية إضافية فور فتح التطبيق.
-  useEffect(() => {
-    document.documentElement.setAttribute("dir", "ltr");
-    document.documentElement.style.direction = "ltr";
-    document.body.setAttribute("dir", "ltr");
-    document.body.style.direction = "ltr";
-    document.documentElement.style.touchAction = "pan-y";
-    document.body.style.touchAction = "pan-y";
-  }, []);
-
   // تسجيل خروج تلقائي بعد 30 دقيقة
   useEffect(() => {
     const updateActivity = () => { lastActivityRef.current = Date.now(); };
@@ -2055,7 +2041,7 @@ const adminLog = (action, user) => {
   );
 
   return (
-    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100dvh", background: "var(--bg)", color: "var(--text)" }}>
+    <div className={darkMode ? "" : "light-mode"} style={{ direction: "rtl", minHeight: "100dvh", background: "var(--bg)", color: "var(--text)", overflowX: "hidden" }}>
       <style>{globalCSS}</style>
       <ToastContainer />
       <UndoToastContainer />
@@ -2087,7 +2073,7 @@ const adminLog = (action, user) => {
                 <img src="/logo192.png" alt="logo" style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 10, filter: "drop-shadow(0 0 6px rgba(201,168,76,0.4))" }} />
               </div>
               <div>
-                <div className="logo-text" style={{ fontSize: 20 }}>اكتوبر</div>
+                <div className="logo-text" style={{ fontSize: 18 }}>اكتوبر</div>
                 <div style={{ fontSize: 9, color: "var(--muted)", letterSpacing: 1 }}>ACADEMY</div>
               </div>
             </div>
