@@ -1,27 +1,39 @@
-/* ====== October Karate - Light & Fast Version ====== */
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+/* ====== October Karate - Dojo Premium Theme v2 ====== */
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@700;900&display=swap');
 
 :root {
-  /* باليتة فاتحة ومريحة للعين */
-  --bg: #0f1419;
-  --surface: #161c23;
-  --surface-hover: #1c2430;
-  --border: #2a3441;
+  --bg: #0a0e13;
+  --surface: #11161d;
+  --surface-hover: #1a1f28;
+  --surface-glass: rgba(17, 22, 29, 0.7);
+  --border: #232a35;
+  --border-accent: #3d4756;
   
-  /* ألوان أكسنت خفيفة */
-  --accent: #8a7a4a;     /* برونز خفيف */
-  --accent-red: #e05555; /* أحمر هادي */
-  --accent-green: #00d4aa;
-  --accent-yellow: #f4b942;
+  --karate-white: #f5f5f0;
+  --karate-black: #1a1a1a;
+  --karate-gold: #c9a961;
+  --karate-red: #c44536;
   
-  /* النصوص */
-  --text: #e8eaed;
-  --text-dim: #9aa0a6;
+  --accent: #c9a961;
+  --accent-hover: #d4b571;
+  --accent-glow: rgba(201, 169, 97, 0.25);
   
-  /* شيلنا الـ glow التقيل خالص */
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.3);
-  --transition: 0.2s ease;
+  --success: #2d7a4f;
+  --danger: #c44536;
+  --warning: #d4a541;
+  
+  --text: #e8e8e3;
+  --text-dim: #8b8b85;
+  --text-bright: #ffffff;
+  
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+  --shadow-glow: 0 0 20px var(--accent-glow);
+  
+  --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-fast: 0.15s ease;
 }
 
 * {
@@ -32,283 +44,564 @@
 
 body {
   background: var(--bg);
+  background-image: 
+    radial-gradient(circle at 20% 50%, rgba(201, 169, 97, 0.03) 0%, transparent 50%),
+    radial-gradient(circle at 80% 80%, rgba(201, 169, 97, 0.02) 0%, transparent 50%);
   font-family: 'Cairo', sans-serif;
   color: var(--text);
   direction: rtl;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
-/* ====== الكروت - خفيفة وبسيطة ====== */
+/* 1. خلفية التاتامي */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(0deg, transparent, transparent 50px, rgba(201, 169, 97, 0.03) 50px, rgba(201, 169, 97, 0.03) 51px),
+    repeating-linear-gradient(90deg, transparent, transparent 50px, rgba(201, 169, 97, 0.03) 50px, rgba(201, 169, 97, 0.03) 51px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* App Header */
+.app-header {
+  background: linear-gradient(180deg, var(--surface) 0%, transparent 100%);
+  border-bottom: 3px solid var(--accent);
+  padding: 16px 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  backdrop-filter: blur(10px);
+  position: relative;
+  z-index: 10;
+}
+
+.app-header::before {
+  content: "🥋";
+  font-size: 32px;
+  filter: drop-shadow(0 0 8px var(--accent-glow));
+}
+
+.app-title {
+  font-family: 'Tajawal', 'Cairo', sans-serif;
+  font-size: 24px;
+  font-weight: 900;
+  background: linear-gradient(135deg, var(--karate-white) 0%, var(--accent) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  letter-spacing: -0.5px;
+}
+
+/* الكروت */
 .card {
   background: var(--surface);
+  background-image: linear-gradient(135deg, transparent 0%, rgba(201, 169, 97, 0.02) 100%);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 12px;
-  box-shadow: var(--shadow);
+  border-radius: 16px;
+  padding: 20px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-md);
   transition: var(--transition);
+  position: relative;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 60px;
+  height: 60px;
+  background: linear-gradient(135deg, var(--accent) 0%, transparent 100%);
+  opacity: 0.1;
+  border-radius: 0 16px 0 100%;
 }
 
 .card:hover {
   background: var(--surface-hover);
-  transform: translateY(-2px);
+  border-color: var(--border-accent);
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg), 0 0 0 1px var(--accent-glow);
 }
 
-/* ====== كروت الإحصائيات - أخف بكتير ====== */
+/* كروت الإحصائيات */
 .stat-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-hover) 100%);
+  border: 2px solid var(--border);
   border-radius: 12px;
-  padding: 16px 12px;
+  padding: 20px 16px;
   text-align: center;
   transition: var(--transition);
   cursor: pointer;
+  position: relative;
+}
+
+.stat-card::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%);
+  opacity: 0;
+  transition: var(--transition);
 }
 
 .stat-card:hover {
-  background: var(--surface-hover);
-  transform: scale(1.02);
-  box-shadow: var(--shadow-lg);
+  border-color: var(--accent);
+  transform: scale(1.03) translateY(-2px);
+  box-shadow: var(--shadow-glow);
+}
+
+.stat-card:hover::after {
+  opacity: 1;
+  width: 80%;
 }
 
 .stat-value {
-  font-size: 28px;
-  font-weight: 800;
+  font-family: 'Tajawal', sans-serif;
+  font-size: 36px;
+  font-weight: 900;
   line-height: 1;
-  color: var(--text);
+  background: linear-gradient(135deg, var(--text-bright) 0%, var(--accent) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .stat-label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-dim);
-  margin-top: 4px;
-  font-weight: 600;
+  margin-top: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
 
-/* ====== الأزرار - بسيطة وسريعة ====== */
+/* الأزرار */
 .btn {
-  padding: 10px 20px;
-  border-radius: 8px;
+  padding: 12px 24px;
+  border-radius: 10px;
   border: none;
   font-family: 'Cairo', sans-serif;
-  font-weight: 700;
+  font-weight: 800;
   font-size: 14px;
   cursor: pointer;
   transition: var(--transition);
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  position: relative;
+  overflow: hidden;
 }
 
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.btn::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  transform: translate(-50%, -50%);
+  transition: width 0.6s, height 0.6s;
+}
+
+.btn:active::before {
+  width: 300px;
+  height: 300px;
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: white;
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
+  color: var(--karate-black);
+  box-shadow: 0 4px 12px var(--accent-glow);
+  font-weight: 900;
 }
 
 .btn-primary:hover:not(:disabled) {
-  opacity: 0.9;
+  box-shadow: 0 6px 20px var(--accent-glow);
+  transform: translateY(-2px);
 }
 
 .btn-danger {
-  background: var(--accent-red);
+  background: linear-gradient(135deg, var(--danger) 0%, #d45546 100%);
   color: white;
-}
-
-.btn-danger:hover:not(:disabled) {
-  opacity: 0.9;
+  box-shadow: 0 4px 12px rgba(196, 69, 54, 0.3);
 }
 
 .btn-success {
-  background: var(--accent-green);
-  color: #0f1419;
-}
-
-.btn-success:hover:not(:disabled) {
-  opacity: 0.9;
+  background: linear-gradient(135deg, var(--success) 0%, #358a5f 100%);
+  color: white;
 }
 
 .btn-ghost {
   background: transparent;
-  border: 1px solid var(--border);
+  border: 2px solid var(--border-accent);
   color: var(--text);
 }
 
 .btn-ghost:hover:not(:disabled) {
   background: var(--surface);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
-/* ====== Input Fields ====== */
+/* Input */
 .input-field {
   width: 100%;
-  padding: 10px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 2px solid var(--border);
   background: var(--bg);
   color: var(--text);
   outline: none;
   transition: var(--transition);
   font-family: 'Cairo', sans-serif;
   font-size: 14px;
+  font-weight: 600;
 }
 
 .input-field:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+  background: var(--surface);
 }
 
-.input-field::placeholder {
-  color: var(--text-dim);
-}
-
-/* ====== Tables ====== */
+/* Tables */
 .table-container {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 2px solid var(--border);
+  border-radius: 16px;
   overflow: hidden;
+  box-shadow: var(--shadow-md);
 }
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .table thead {
-  background: var(--bg);
+  background: linear-gradient(180deg, var(--surface-hover) 0%, var(--surface) 100%);
 }
 
 .table th {
-  padding: 12px 16px;
+  padding: 14px 18px;
   text-align: right;
   font-size: 12px;
-  font-weight: 700;
-  color: var(--text-dim);
-  border-bottom: 1px solid var(--border);
+  font-weight: 900;
+  color: var(--accent);
+  border-bottom: 2px solid var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 1px;
 }
 
 .table td {
-  padding: 12px 16px;
+  padding: 14px 18px;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
+  font-weight: 600;
+}
+
+.table tbody tr {
+  transition: var(--transition-fast);
 }
 
 .table tbody tr:hover {
   background: var(--surface-hover);
+  transform: scale(1.005);
 }
 
-.table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-/* ====== Badges ====== */
+/* Badges */
 .badge {
   display: inline-flex;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: 6px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 900;
   align-items: center;
   gap: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border: 1px solid;
 }
 
 .badge-green {
-  background: rgba(0, 212, 170, 0.15);
-  color: var(--accent-green);
+  background: rgba(45, 122, 79, 0.2);
+  color: #4ade80;
+  border-color: rgba(45, 122, 79, 0.4);
 }
 
 .badge-red {
-  background: rgba(224, 85, 85, 0.15);
-  color: var(--accent-red);
+  background: rgba(196, 69, 54, 0.2);
+  color: #f87171;
+  border-color: rgba(196, 69, 54, 0.4);
 }
 
 .badge-yellow {
-  background: rgba(244, 185, 66, 0.15);
-  color: var(--accent-yellow);
+  background: rgba(212, 165, 65, 0.2);
+  color: #fbbf24;
+  border-color: rgba(212, 165, 65, 0.4);
 }
 
-.badge-gray {
-  background: rgba(154, 160, 166, 0.15);
-  color: var(--text-dim);
+.badge-gold, .badge-champion {
+  background: linear-gradient(135deg, rgba(201, 169, 97, 0.3) 0%, rgba(201, 169, 97, 0.1) 100%);
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
 }
 
-/* ====== Modal / Dialog ====== */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+.badge-champion {
+  animation: glow 2s infinite;
+}
+
+.badge-champion::before {
+  content: "👑";
+  margin-left: 4px;
+}
+
+/* 2. شريط تقدم الأحزمة */
+.belt-progress {
+  height: 8px;
+  background: var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  position: relative;
+  margin-top: 8px;
+}
+
+.belt-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f0f0f0 0%, #FFD700 20%, #FF8C00 40%, #228B22 60%, #1E90FF 80%, #1a1a1a 100%);
+  transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+/* 3. كارت اللاعب بـ Avatar */
+.player-card {
   display: flex;
   align-items: center;
-  justify-content: center;
-  z-index: 1000;
+  gap: 16px;
   padding: 16px;
 }
 
-.modal {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 24px;
-  max-width: 500px;
-  width: 100%;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: var(--shadow-lg);
+.player-avatar {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 20px var(--accent-glow);
+  object-fit: cover;
+  transition: var(--transition);
+  background: var(--surface-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
 }
 
-.modal-header {
-  font-size: 20px;
-  font-weight: 800;
-  margin-bottom: 16px;
-  color: var(--text);
+.player-card:hover .player-avatar {
+  transform: scale(1.1) rotate(5deg);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 30px var(--accent-glow);
 }
 
-/* ====== Sidebar ====== */
+/* Sidebar */
 .sidebar {
-  background: var(--surface);
-  border-left: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
+  border-left: 3px solid var(--accent);
   height: 100vh;
-  width: 260px;
+  width: 280px;
   position: fixed;
   right: 0;
   top: 0;
-  padding: 20px;
+  padding: 24px 16px;
   overflow-y: auto;
+  box-shadow: -4px 0 20px rgba(0, 0, 0, 0.5);
+  z-index: 100;
 }
 
 .sidebar-item {
-  padding: 10px 14px;
-  border-radius: 8px;
-  margin-bottom: 4px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  margin-bottom: 6px;
   cursor: pointer;
   transition: var(--transition);
-  font-weight: 600;
+  font-weight: 700;
   font-size: 14px;
   color: var(--text-dim);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sidebar-item::before {
+  content: "▹";
+  color: var(--accent);
+  opacity: 0;
+  transform: translateX(10px);
+  transition: var(--transition);
 }
 
 .sidebar-item:hover {
   background: var(--surface-hover);
   color: var(--text);
+  padding-right: 20px;
+}
+
+.sidebar-item:hover::before {
+  opacity: 1;
+  transform: translateX(0);
 }
 
 .sidebar-item.active {
-  background: var(--accent);
-  color: white;
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
+  color: var(--karate-black);
+  font-weight: 900;
+  box-shadow: 0 4px 12px var(--accent-glow);
 }
 
-/* ====== شيلنا كل الـ animations التقيلة ====== */
-.player-row, .card, .stat-card {
-  animation: none;
+.sidebar-item.active::before {
+  content: "⛩️";
+  opacity: 1;
+  transform: translateX(0);
 }
 
-/* ====== Scrollbar أرفع ====== */
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 14, 19, 0.85);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+  animation: fadeIn 0.2s ease;
+}
+
+.modal {
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-hover) 100%);
+  border: 2px solid var(--accent);
+  border-radius: 20px;
+  padding: 28px;
+  max-width: 520px;
+  width: 100%;
+  box-shadow: var(--shadow-lg), 0 0 40px var(--accent-glow);
+  animation: slideUp 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 6. Loading Skeleton */
+.skeleton {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--surface-hover) 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 8px;
+  height: 20px;
+}
+
+/* 7. Toast */
+.toast {
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  padding: 16px 20px;
+  box-shadow: var(--shadow-lg);
+  animation: slideInRight 0.3s ease;
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.toast::before {
+  content: "⛩️";
+  font-size: 20px;
+}
+
+/* 9. Empty State */
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--text-dim);
+}
+
+.empty-state::before {
+  content: "🥋";
+  font-size: 80px;
+  display: block;
+  margin-bottom: 16px;
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+/* 10. Tooltip */
+.belt-badge {
+  position: relative;
+  cursor: help;
+}
+
+.belt-badge:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: 100%;
+  right: 50%;
+  transform: translateX(50%);
+  background: var(--surface-hover);
+  border: 1px solid var(--accent);
+  padding: 6px 12px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  box-shadow: var(--shadow-md);
+  z-index: 100;
+  margin-bottom: 8px;
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(30px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes glow {
+  0%, 100% { box-shadow: 0 0 20px var(--accent-glow); }
+  50% { box-shadow: 0 0 30px var(--accent-glow); }
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(-100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+/* Scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -316,71 +609,20 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 3px;
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-hover) 100%);
+  border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-dim);
+  background: var(--accent-hover);
 }
 
-/* ====== Utilities ====== */
-.text-dim {
-  color: var(--text-dim);
-}
-
-.text-accent {
-  color: var(--accent);
-}
-
-.text-green {
-  color: var(--accent-green);
-}
-
-.text-red {
-  color: var(--accent-red);
-}
-
-.flex {
-  display: flex;
-}
-
-.flex-col {
-  flex-direction: column;
-}
-
-.items-center {
-  align-items: center;
-}
-
-.justify-between {
-  justify-content: space-between;
-}
-
-.gap-2 {
-  gap: 8px;
-}
-
-.gap-3 {
-  gap: 12px;
-}
-
-.gap-4 {
-  gap: 16px;
-}
-
-.mb-2 {
-  margin-bottom: 8px;
-}
-
-.mb-3 {
-  margin-bottom: 12px;
-}
-
-.mb-4 {
-  margin-bottom: 16px;
-}
-
-.p-4 {
-  padding: 16px;
-}
+/* Utilities */
+.text-dim { color: var(--text-dim); }
+.text-accent { color: var(--accent); }
+.text-gold { color: var(--karate-gold); }
+.flex { display: flex; }
+.gap-2 { gap: 8px; }
+.gap-3 { gap: 12px; }
+.gap-4 { gap: 16px; }
+.mb-4 { margin-bottom: 16px; }
