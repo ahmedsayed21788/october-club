@@ -20,6 +20,69 @@ const db = getFirestore(app);
 
 const getToday = () => new Date().toISOString().split("T")[0];
 
+// ═══════════════════ DEMO MODE — بيانات وهمية بالكامل، منفصلة عن الداتا الحقيقية ═══════════════════
+// تحذير: أي تعديل هنا لازم يفضل بيانات وهمية فقط. الوضع التجريبي بيمنع أي حفظ على Firebase الحقيقي (شوف save() في App).
+const DEMO_COACHES = [
+  { id: 9001, username: "demo_admin", password: "demo123", name: "مدير تجريبي", isAdmin: true },
+  { id: 9002, username: "demo_coach", password: "demo123", name: "كابتن تجريبي", isAdmin: false, role: "coach", team: "الفرقة التجريبية" },
+  { id: 9003, username: "demo_supervisor", password: "demo123", name: "مشرف تجريبي", isAdmin: false, role: "supervisor", supervisorTitle: "مدرب عام", supervisedCoachIds: [9002], phone: "" },
+];
+
+const DEMO_PLAYERS = [
+  { id: 9101, name: "لاعب تجريبي ١", coachId: 9002 },
+  { id: 9102, name: "لاعب تجريبي ٢", coachId: 9002 },
+  { id: 9103, name: "لاعب تجريبي ٣", coachId: 9002 },
+  { id: 9104, name: "لاعب تجريبي ٤", coachId: 9002 },
+];
+
+const DEMO_PLAYER_DETAILS = {
+  9101: { belt: "أخضر(6)", subType: "اكاديمية", teamId: 9002, joinDate: getToday(), regFeePaid: true, medicalCheckDone: true },
+  9102: { belt: "أزرق(4)", subType: "تجهيزى", teamId: 9002, joinDate: getToday(), regFeePaid: false, medicalCheckDone: false },
+  9103: { belt: "أبيض", subType: "اكاديمية", teamId: 9002, joinDate: getToday(), regFeePaid: true, medicalCheckDone: true },
+  9104: { belt: "برتقالي(8)", subType: "تجهيزى", teamId: 9002, joinDate: getToday(), regFeePaid: false, medicalCheckDone: false },
+};
+
+const DEMO_PAYMENTS = {
+  9101: { paid: true, date: getToday(), receiptNo: "0001", history: [{ date: getToday(), amount: 550, by: "مدير تجريبي" }] },
+  9102: { paid: false, date: null, history: [] },
+  9103: { paid: true, date: getToday(), receiptNo: "0002", history: [{ date: getToday(), amount: 550, by: "مدير تجريبي" }] },
+  9104: { paid: false, date: null, history: [] },
+};
+
+const DEMO_ATTENDANCE = {
+  [`9002_${getToday()}`]: { 9101: "present", 9102: "present", 9103: "absent", 9104: "present" },
+};
+
+const DEMO_COACH_ATTENDANCE = {
+  [getToday()]: { 9002: "present" },
+};
+
+const DEMO_EVENTS = [
+  { id: 1, name: "بطولة تجريبية داخلية", date: getToday(), type: "tournament", location: "صالة النادي", notes: "حدث توضيحي — بيانات وهمية", results: [], registrations: [9101, 9103] },
+];
+
+const buildDemoState = () => ({
+  coaches: DEMO_COACHES,
+  players: DEMO_PLAYERS,
+  attendance: DEMO_ATTENDANCE,
+  payments: DEMO_PAYMENTS,
+  notes: {},
+  playerDetails: DEMO_PLAYER_DETAILS,
+  events: DEMO_EVENTS,
+  logs: [],
+  playerExtra: {},
+  trainingSettings: { 9002: { days: [0, 2, 4], sessions: { 0: { startHour: 17, duration: 90 }, 2: { startHour: 17, duration: 90 }, 4: { startHour: 17, duration: 90 } } } },
+  messages: [],
+  trainingPlan: {},
+  coachAttendance: DEMO_COACH_ATTENDANCE,
+  editRequests: [],
+  archivedPlayers: [],
+  currentSeason: "الموسم التجريبي 2026",
+  seasonsArchive: [],
+  adminPhone: "",
+  clubConfig: { name: "نادي 6 أكتوبر للكاراتيه (ديمو)", shortName: "ديمو", accentColor: "#c9a84c", accent2Color: "#1e6fbf" },
+});
+
 const BELTS = [
   { label: "أبيض", color: "#f0f0f0", textColor: "#000" },
   { label: "(10)أصفر", color: "#FFD700", textColor: "#000" },
@@ -1843,6 +1906,40 @@ export default function App() {
   const [clubConfig, setClubConfigState] = useState({ name: "نادي 6 أكتوبر للكاراتيه", shortName: "نادي 6 أكتوبر", accentColor: "#c9a84c", accent2Color: "#1e6fbf" });
   const lastActivityRef = useRef(Date.now());
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+
+  // بدء الوضع التجريبي: بيانات وهمية بالكامل، وممنوع أي حفظ حقيقي على Firebase
+  const startDemo = (role) => {
+    const demo = buildDemoState();
+    setCoaches(demo.coaches);
+    setPlayers(demo.players);
+    setAttendance(demo.attendance);
+    setPayments(demo.payments);
+    setNotes(demo.notes);
+    setPlayerDetails(demo.playerDetails);
+    setEvents(demo.events);
+    setLogs(demo.logs);
+    setPlayerExtra(demo.playerExtra);
+    setTrainingSettings(demo.trainingSettings);
+    setMessages(demo.messages);
+    setTrainingPlan(demo.trainingPlan);
+    setCoachAttendance(demo.coachAttendance);
+    setEditRequests(demo.editRequests);
+    setArchivedPlayers(demo.archivedPlayers);
+    setCurrentSeason(demo.currentSeason);
+    setSeasonsArchive(demo.seasonsArchive);
+    setAdminPhoneState(demo.adminPhone);
+    setClubConfigState(demo.clubConfig);
+    setDataLoaded(true);
+    setLoading(false);
+    setIsDemoMode(true);
+    const demoUser = role === "admin" ? demo.coaches[0] : role === "supervisor" ? demo.coaches[2] : demo.coaches[1];
+    setUser(demoUser);
+    showToast("أنت الآن في الوضع التجريبي — البيانات كلها وهمية ولا يتم حفظ أي تعديل 🔎", "info");
+  };
+
+  // الخروج من الوضع التجريبي: reload كامل عشان نرجع نجيب البيانات الحقيقية من جديد بأمان
+  const exitDemo = () => { window.location.href = window.location.pathname; };
 
   // تسجيل خروج تلقائي بعد 30 دقيقة
   useEffect(() => {
@@ -1934,7 +2031,7 @@ export default function App() {
   // ─── مزامنة لحظية (Realtime Sync) لأهم البيانات ───
   // بتمنع مشكلة إن جلسة قديمة مفتوحة تكتب فوق تعديلات حصلت من جهاز/تاب تاني
   useEffect(() => {
-    if (!dataLoaded) return;
+    if (!dataLoaded || isDemoMode) return; // وضع تجريبي: ممنوع أي قراءة حية من Firebase الحقيقي
     const unsubPlayers = onSnapshot(doc(db, "clubData", "players"), (snap) => {
       if (snap.exists()) {
         try { setPlayers(JSON.parse(snap.data().value)); } catch (e) {}
@@ -1954,7 +2051,7 @@ export default function App() {
       }
     });
     return () => { unsubPlayers(); unsubCoaches(); unsubPlayerDetails(); };
-  }, [dataLoaded]);
+  }, [dataLoaded, isDemoMode]);
 
   // تحقق من النسخة الاحتياطية التلقائية كل يوم
   useEffect(() => {
@@ -1976,6 +2073,7 @@ const adminLog = (action, user) => {
   const saveTimerRef = useRef(null);
 
   const save = async (key, data) => {
+    if (isDemoMode) return; // وضع تجريبي: ممنوع الكتابة على Firebase الحقيقي نهائيًا
     if (!dataLoaded) return; // لا تحفظ قبل تحميل البيانات
     if (data === null || data === undefined) return;
     setSaveStatus("saving");
@@ -2050,9 +2148,16 @@ const adminLog = (action, user) => {
         <GlobalSearch players={players} coaches={coaches} playerDetails={playerDetails} payments={payments} onClose={()=>setShowGlobalSearch(false)} />
       )}
       {!user ? (
-        <LoginPage coaches={coaches} onLogin={setUser} />
+        <LoginPage coaches={coaches} onLogin={setUser} onDemoLogin={startDemo} />
       ) : (
         <>
+          {/* Demo Mode Banner */}
+          {isDemoMode && (
+            <div style={{ background: "linear-gradient(90deg,#c9a84c,#a07830)", color: "#1a1a1a", textAlign: "center", padding: "8px 12px", fontSize: 12.5, fontWeight: 800, letterSpacing: 0.3 }}>
+              🔎 وضع تجريبي — كل البيانات هنا وهمية ولا يتم حفظ أي تعديل
+              <button onClick={exitDemo} style={{ marginRight: 10, background: "rgba(0,0,0,0.15)", border: "none", borderRadius: 6, padding: "3px 10px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", color: "#1a1a1a" }}>خروج من التجربة</button>
+            </div>
+          )}
           {/* Weekly Report Alert */}
           {showWeeklyAlert && (
             <div style={{background:"linear-gradient(90deg,rgba(201,168,76,0.15),rgba(0,153,255,0.1))",borderBottom:"1px solid rgba(201,168,76,0.3)",padding:"8px 16px",display:"flex",alignItems:"center",gap:10,direction:"rtl"}}>
@@ -2090,7 +2195,7 @@ const adminLog = (action, user) => {
               <button onClick={()=>setShowGlobalSearch(true)} style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:12,width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",fontSize:16,color:"var(--muted2)",flexShrink:0}} title="بحث سريع">🔍</button>
               <NotificationBell isAdmin={user.isAdmin} />
               <ThemeToggle darkMode={darkMode} setDarkMode={(v) => { setDarkMode(v); localStorage.setItem("darkMode", String(v)); }} />
-              <button onClick={() => { setUser(null); showToast("تم تسجيل الخروج بنجاح", "info"); }} className="btn btn-ghost btn-sm">خروج</button>
+              <button onClick={() => { if (isDemoMode) { exitDemo(); } else { setUser(null); showToast("تم تسجيل الخروج بنجاح", "info"); } }} className="btn btn-ghost btn-sm">خروج</button>
             </div>
           </div>
           <div className="app-content" style={{ maxWidth: 720, margin: "0 auto", padding: "16px" }}>
@@ -2368,9 +2473,11 @@ function PlayerProfileModal({ player, playerDetails, attendance, payments, coach
   );
 }
 
-function LoginPage({ coaches, onLogin }) {
+function LoginPage({ coaches, onLogin, onDemoLogin }) {
   const [u, setU] = useState(""); const [p, setP] = useState("");
   const [audioReady, setAudioReady] = useState(false);
+  // الديمو بيظهر بس لو الزائر داخل بلينك فيه ?demo=1 — المدربين والأهالي (اللينك العادي) مش هيشوفوه خالص
+  const showDemoEntry = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1";
 
   // تفعيل الصوت لما المستخدم يعمل أي click
   const enableAudio = () => {
@@ -2427,6 +2534,21 @@ function LoginPage({ coaches, onLogin }) {
             else { showToast("اسم المستخدم أو كلمة المرور خطأ", "error"); }
           }}>دخول</button>
         </div>
+
+        {/* دخول تجريبي — بيانات وهمية بالكامل، للزوار اللي عايزين يشوفوا شكل النظام */}
+        {onDemoLogin && showDemoEntry && (
+          <div className="card" style={{ padding: 18, marginTop: 16, background: "rgba(201,168,76,0.06)", border: "1px dashed rgba(201,168,76,0.35)" }}>
+            <div style={{ fontSize: 12, color: "var(--muted)", textAlign: "center", marginBottom: 10 }}>
+              🔎 عايز تجرب البرنامج بس؟ ادخل بحساب تجريبي ببيانات وهمية بالكامل
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button onClick={() => onDemoLogin("admin")} className="btn btn-ghost btn-sm" style={{ flex: 1, minWidth: 90 }}>دخول كمدير</button>
+              <button onClick={() => onDemoLogin("coach")} className="btn btn-ghost btn-sm" style={{ flex: 1, minWidth: 90 }}>دخول كمدرب</button>
+              <button onClick={() => onDemoLogin("supervisor")} className="btn btn-ghost btn-sm" style={{ flex: 1, minWidth: 90 }}>دخول كمشرف</button>
+            </div>
+          </div>
+        )}
+
         {/* Developer Credit */}
         <div style={{ textAlign: "center", marginTop: 24, padding: "12px 0" }}>
           <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 6 }}>تم التطوير بواسطة</div>
